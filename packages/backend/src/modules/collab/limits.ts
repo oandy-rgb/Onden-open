@@ -44,13 +44,7 @@ export const ROOM_LIMITS = {
   segmentSections: 10_000,
   /** Most sections the room holds that are not stored yet, over all stretches: past it typing waits for the store (answered as too far behind). */
   pendingSections: 100_000,
-  /** Most work one batch may ask of the room: its changes times the updates accepted since the version it was made against (each pair is one
-   *  mapping, done at once on the server's one thread). A batch beyond it is answered as one too far behind: the editor rejoins from the room's text. */
-  rebasePairs: 20_000,
-  /** And the same work counted as it is done, in sections: moving one change over another costs the sections of both (and a moved change may have
-   *  more than it came with). A batch past this is given up, none of it placed, and answered as one too far behind. */
-  rebaseSections: 1_000_000,
-  /** Engine B: the most one batch may make the merge walk (runs and steps looked at, @onden/markdown/replay). A batch past it is taken back at
+  /** The most one batch may make the merge walk (runs and steps looked at, @onden/markdown/replay). A batch past it is taken back at
    *  the cost of what it did, so this, and the replay that may follow an accepted one (REPLICA_LIMITS.replay), bound a request. */
   batchWork: 1_000_000,
   /** The largest request body the channel reads, in bytes: a batch of typing. A paste larger than this (about 1.4 million Latin letters, about half a

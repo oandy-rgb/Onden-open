@@ -1,36 +1,39 @@
-import { afterAll, beforeAll } from "vitest";
+// A test's typing, written as ChangeSets, turned into the edits the page sends (the room's engine is Eg-walker: @onden/markdown/replay).
+
 import { ChangeSet, Text } from "@codemirror/state";
 import { liveEditOf, type LiveEdit } from "@onden/markdown/replay";
 import type { RoomEngine } from "../../modules/collab/engine.js";
-import type { CollabEngineKind } from "../../services/collabFlag.js";
 
-export const ENGINES = ["eg-walker", "ot"] as const satisfies readonly CollabEngineKind[];
-/** What a page that follows every engine says when it joins. */
+/** What a page that follows the room's engine says when it joins. */
 export const FOLLOWS = ["eg-walker"];
 
-/** The rooms of this describe run `kind`. */
-export function runsEngine(kind: CollabEngineKind): void {
-  let before: string | undefined;
-  beforeAll(() => { before = process.env.ONDEN_COLLAB_ENGINE; process.env.ONDEN_COLLAB_ENGINE = kind; });
-  afterAll(() => { if (before === undefined) delete process.env.ONDEN_COLLAB_ENGINE; else process.env.ONDEN_COLLAB_ENGINE = before; });
+/** `changes`, made against the room's text at `version`, as one edit of `client` made on every edit the room had then. */
+export function editOf(engine: RoomEngine, client: string, changes: ChangeSet, version = engine.version): LiveEdit {
+  const held = (engine.since(0) ?? []).map((u) => u.wire as LiveEdit);
+  const n = held.filter((e) => e.id.startsWith(`${client}:`)).length + 1;
+  return made(engine, client, n, held.slice(0, version), changes);
 }
 
-/** A test's typing, written as a ChangeSet against the room's text at `version`, as the page of `engine` sends it: as it is for engine A; for
- *  engine B an edit made on every edit the room had at `version`. Anything else a test sends goes through as it is. */
+/** A list of `{changes}` (ChangeSets as JSON, one after another from the text at `version`), each made into the edit the page sends. Anything else a
+ *  test sends goes through as it is, and so does everything when there is no room to make it for. */
 export function asSent(engine: RoomEngine | undefined, client: string, version: number, updates: readonly unknown[]): unknown[] {
-  if (!engine?.follows) return [...updates];
+  if (!engine) return [...updates];
   const held = (engine.since(0) ?? []).map((u) => u.wire as LiveEdit);
   let n = held.filter((e) => e.id.startsWith(`${client}:`)).length;
-  let made = held.slice(0, version);
+  let seen = held.slice(0, version);
   return updates.map((update) => {
     const change = changeIn(update);
     if (!change) return update;
-    const heads = made.map((e) => e.id).filter((id) => !made.some((e) => e.parents.includes(id)));
-    const before = change.length === engine.doc.length ? engine.doc : Text.of(["\0".repeat(change.length)]);
-    const edit = liveEditOf(client, ++n, heads, change, before);
-    made = [...made, edit];
+    const edit = made(engine, client, ++n, seen, change);
+    seen = [...seen, edit];
     return { changes: edit };
   });
+}
+
+function made(engine: RoomEngine, client: string, n: number, seen: readonly LiveEdit[], change: ChangeSet): LiveEdit {
+  const parents = seen.map((e) => e.id).filter((id) => !seen.some((e) => e.parents.includes(id)));
+  const before = change.length === engine.doc.length ? engine.doc : Text.of(["\0".repeat(change.length)]);
+  return liveEditOf(client, n, parents, change, before);
 }
 
 function changeIn(update: unknown): ChangeSet | null {

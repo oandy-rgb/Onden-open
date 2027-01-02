@@ -5,6 +5,10 @@
 // local-DB worker must stay free of the Markdown pipeline, so this is reached through
 // the `@onden/markdown/task-parse` subpath only.
 //
+// A sentence is read whole or not at all: a day, time or repeat that cannot be used (a second day,
+// "每週一三五", a deadline with a clock) is `refuse`d — it stays in the title, no other rule reads a
+// part of it, and it is reported in `doubtful`, which every screen must honour before scheduling.
+//
 // Rule of thumb: recognise only phrasing that is unmistakably a schedule.
 // A word that is also a plausible title ("週末計畫", "下午茶", "3 點重點")
 // stays in the title. Each recognised piece is reported as a span so the UI
@@ -143,6 +147,9 @@ function monthDay(today: Ymd, yearWord: string | undefined, m: number, d: number
 const CN_DIGIT: Record<string, number> = { 零: 0, 一: 1, 二: 2, 兩: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const CN_NUM = "[一二兩两三四五六七八九十]{1,3}";
 const NUM = `(?:\\d{1,3}|${CN_NUM})`;
+/** A whole count, however long: a pattern that matched only its last digits would read another number.
+ *  One the grammar cannot hold (百, more than the limit) is refused, not cut. */
+const COUNT = "(?:\\d+|[零〇一二兩两三四五六七八九十百千萬万]+)";
 
 /** "12" / "三" / "十二" / "二十" → number; null for anything else. */
 function toNumber(word: string): number | null {
@@ -192,7 +199,11 @@ const DEADLINE_AFTER = new RegExp(
   // after a space ("11/8 前", "週五 以前 交"): the marker must stand alone, so "明天 前置作業" and "11/8 之前的筆記" stay titles
   "|^\\s+(?:之前|以前|前交?|截止日?|到期日?|為止|为止)(?=\\s|$|[，,。.;；、!！?？])",
 );
-const DEADLINE_BEFORE = /(?:截止於?|截止日期?|期限|到期於?|deadline:?|due(?: on)?|by)\s*$/i;
+const DEADLINE_BEFORE = /(?:截止於?|截止日期?|期限|到期於?|deadline:?|\bdue(?: on)?|\bby)\s*$/i;
+
+/** More than one weekday ("每週一三五", "週一、週三", "週一到週五"): a task holds one. The lookahead keeps
+ *  the words that merely follow a weekday ("每週一 三點", "週五一起", "週日天氣"). */
+const WEEKDAY_LIST = `(?:每個?)?${ZH_WEEK}${ZH_WD}(?:(?:\\s*(?:[、,，&/和跟及與到至~～-])\\s*(?:${ZH_WEEK})?${ZH_WD}|${ZH_WD})(?![點点時时月號号個起早記氣次份人]))+`;
 
 const TAG_CHAR = "[\\p{L}\\p{N}_\\-/]";
 
@@ -262,8 +273,8 @@ const DOUBT_PATTERNS: RegExp[] = [
 // ── the parser ───────────────────────────────────────────────────────────
 
 export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask {
-  // Full-width colon ("14：00") reads as a colon; one character for one, so spans stay valid for `raw`.
-  const text = raw.replace(/：/g, ":");
+  // Full-width digits, slash and colon read as half-width; one character for one, so spans stay valid for `raw`.
+  const text = raw.replace(/[０-９／：]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
   const todayYmd = parseToday(opts.today);
   const nowTime = opts.nowTime ?? null;
   const zhLocale = (opts.locale ?? "").toLowerCase().startsWith("zh");
@@ -283,6 +294,7 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   let anytime = false;
   let recur = null as string | null;
   let recurWeekday = null as number | null;
+  let recurDay = null as number | null; // "每月15號"
   let recurMode = "fixed" as "fixed" | "after";
   const tags: string[] = [];
   const reminders: Array<{ start: number; end: number }> = [];
@@ -295,6 +307,14 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   const blocked: Array<{ start: number; end: number }> = [];
   const overlaps = (start: number, end: number): boolean =>
     spans.some((s) => start < s.end && end > s.start) || blocked.some((s) => start < s.end && end > s.start);
+  const refused: DoubtfulPiece[] = [];
+  /** A piece of a schedule that cannot be used: see the head of the file. */
+  const refuse = (start: number, end: number): void => {
+    if (overlaps(start, end)) return;
+    const piece = { start, end, text: raw.slice(start, end) };
+    blocked.push(piece);
+    if (!isIgnored(start, end, "doubtful")) refused.push(piece);
+  };
   /** Take [start,end) as a recognised piece unless something else owns it or the person ignored it. */
   const take = (start: number, end: number, kind: TaskSpanKind): boolean => {
     if (overlaps(start, end)) return false;
@@ -307,6 +327,18 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))) fn(m as RegExpExecArray);
   };
 
+  /** The next day-of-month `d`, today included; null when no month has it. */
+  const nextDayOfMonth = (d: number): Ymd | null => {
+    for (let i = 0; i <= 12; i++) {
+      const first = addMonths({ ...todayYmd, d: 1 }, i);
+      const day = { ...first, d };
+      if (d >= 1 && d <= daysInMonth(first.y, first.m) && toUtc(day) >= toUtc(todayYmd)) return day;
+    }
+    return null;
+  };
+  // "週五 23:59 前": the marker behind the clock makes the day a deadline; the clock has nowhere to go.
+  const CLOCK_BETWEEN = new RegExp(`^\\s*(?:(?:${PERIOD})\\s*)?(?:\\d{1,2}:\\d\\d|(?:\\d{1,2}|${CN_NUM})\\s*[點点時时](?:半)?)`);
+
   /** A date phrase: a deadline when marked as one, else the day to do it. */
   const dateSlot = (m: RegExpExecArray, date: Ymd | null, extraEnd = 0): void => {
     if (!date) return;
@@ -314,7 +346,9 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     let end = m.index + m[0].length + extraEnd;
     const after = DEADLINE_AFTER.exec(text.slice(end));
     const before = DEADLINE_BEFORE.exec(text.slice(0, start));
-    if (after || before) {
+    const clock = CLOCK_BETWEEN.exec(text.slice(end));
+    const afterClock = !!clock && DEADLINE_AFTER.test(text.slice(end + clock[0].length));
+    if (after || before || afterClock) {
       const s = before ? start - before[0].length : start;
       const e = after ? end + after[0].length : end;
       if (take(s, e, "deadline")) deadlineCands.push({ span: spans[spans.length - 1]!, date: fmt(date) });
@@ -329,11 +363,25 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   });
 
   // recurrence (before weekdays: "每週五" is not the date "週五")
-  const setRecur = (m: RegExpExecArray, token: string, weekday: number | null = null): void => {
-    if (recur) return;
+  const setRecur = (m: RegExpExecArray, token: string, weekday: number | null = null, day: number | null = null): void => {
     const end = m.index + m[0].length;
-    if (take(m.index, end + (TRAILING_ONCE.exec(text.slice(end))?.[0].length ?? 0), "recur")) { recur = token; recurWeekday = weekday; }
+    // a second rule, or a repeating deadline ("每月15號前"), which a task cannot hold
+    if (recur) return refuse(m.index, end);
+    const taken = end + (TRAILING_ONCE.exec(text.slice(end))?.[0].length ?? 0);
+    if (take(m.index, taken, "recur")) { recur = token; recurWeekday = weekday; recurDay = day; }
+    const marker = DEADLINE_AFTER.exec(text.slice(taken));
+    if (marker) refuse(taken + marker[0].length - marker[0].trimStart().length, taken + marker[0].length);
   };
+  each(new RegExp(WEEKDAY_LIST), (m) => refuse(m.index, m.index + m[0].length));
+  each(new RegExp(`每(?:(${NUM})個)?個?月\\s*(\\d{1,2}|${CN_NUM})\\s*[日號号]`), (m) => {
+    const n = m[1] === undefined ? 1 : toNumber(m[1]);
+    const day = toNumber(m[2]!) ?? 0;
+    // 29–31: the repeat keeps only the last date, so after a short month it would stay on the 28th.
+    if (!n || n > 120 || day < 1 || day > 28) return refuse(m.index, m.index + m[0].length);
+    setRecur(m, `${n}m`, null, day);
+  });
+  each(new RegExp(`每個?月\\s*(?:\\d+(?![\\d點点時时:])|的?(?:第${NUM}?|最後|月?[底末]))`), (m) => refuse(m.index, m.index + m[0].length));
+  each(new RegExp(`每個?${ZH_WEEK}\\s*\\d+(?![\\d點点時时:])|每隔`), (m) => refuse(m.index, m.index + m[0].length));
   each(new RegExp(`每個?${ZH_WEEK}(${REPEAT_WD})`), (m) => setRecur(m, "1w", ZH_WEEKDAY[m[1]!]!));
   each(new RegExp(`每(${NUM})個?(?:天|日)`), (m) => { const n = toNumber(m[1]!); if (n && n <= 365) setRecur(m, `${n}d`); });
   each(new RegExp(`每(${NUM})個?(?:${ZH_WEEK})(?!${REPEAT_WD})`), (m) => { const n = toNumber(m[1]!); if (n && n <= 52) setRecur(m, `${n}w`); });
@@ -361,12 +409,23 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   each(new RegExp(`${YEAR_WORD}(?<![\\d/.-])(\\d{1,2})/(\\d{1,2})(?![\\d/])`), (m) => dateSlot(m, monthDay(todayYmd, m[1], Number(m[2]), Number(m[3]), !recur)));
 
   // relative to today
-  each(new RegExp(`(${NUM})\\s*(?:天|日)(?:之?後|以後|后)`), (m) => { const n = toNumber(m[1]!); if (n !== null && n <= 3650) dateSlot(m, addDays(todayYmd, n)); });
-  each(new RegExp(`(${NUM})\\s*個?(?:${ZH_WEEK}|禮拜)(?:之?後|以後|后)`), (m) => { const n = toNumber(m[1]!); if (n !== null && n <= 520) dateSlot(m, addDays(todayYmd, n * 7)); });
-  each(new RegExp(`(${NUM})\\s*個月(?:之?後|以後|后)`), (m) => { const n = toNumber(m[1]!); if (n !== null && n <= 120) dateSlot(m, addMonths(todayYmd, n)); });
-  each(/\bin\s+(\d{1,3})\s+(day|week|month)s?\b/i, (m) => {
+  /** "<count> units later": `limit` units at most. */
+  const later = (units: string, limit: number, at: (n: number) => Ymd): void => {
+    each(new RegExp(`(${COUNT})\\s*(?:${units})(?:之?後|以後|后)`), (m) => {
+      const n = toNumber(m[1]!);
+      if (n === null || n > limit) return refuse(m.index, m.index + m[0].length);
+      dateSlot(m, at(n));
+    });
+  };
+  later("天|日", 3650, (n) => addDays(todayYmd, n));
+  later(`個?(?:${ZH_WEEK}|禮拜)`, 520, (n) => addDays(todayYmd, n * 7));
+  later("個月", 120, (n) => addMonths(todayYmd, n));
+  // "半小時後", "30分鐘後": a moment counted from now is not read.
+  each(new RegExp(`(?<![\\d:.])(?:${COUNT}(?:\\.\\d)?\\s*(?:個半?)?|半個?)\\s*(?:小時|小时|鐘頭|分鐘|分钟)(?:之?後|以後|后)`), (m) => refuse(m.index, m.index + m[0].length));
+  each(/\bin\s+(\d+)\s+(day|week|month)s?\b/i, (m) => {
     const n = Number(m[1]);
     const unit = m[2]!.toLowerCase();
+    if (n > (unit === "day" ? 3650 : unit === "week" ? 520 : 120)) return refuse(m.index, m.index + m[0].length);
     dateSlot(m, unit === "day" ? addDays(todayYmd, n) : unit === "week" ? addDays(todayYmd, n * 7) : addMonths(todayYmd, n));
   });
 
@@ -409,6 +468,14 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   // "mon" alone is easy to meet in a title; in a Chinese UI only the full name counts
   each(new RegExp(`(?<![\\w-])(${zhLocale ? EN_FULL : EN_WEEKDAY})(?![\\w-])`, "i"), (m) => dateSlot(m, nextWeekday(todayYmd, enWeekday(m[1]!), false)));
 
+  // "15號前", "截止 30號": a deadline. Unmarked "15號" may be a day or a room: reported, not guessed.
+  each(new RegExp(`(?<![\\d第月/.\\-零一二兩两三四五六七八九十])(\\d{1,2}(?=\\s*[號号日])|${CN_NUM}(?=\\s*[號号]))\\s*[號号日]`), (m) => {
+    const end = m.index + m[0].length;
+    if (DEADLINE_AFTER.test(text.slice(end)) || DEADLINE_BEFORE.test(text.slice(0, m.index))) return dateSlot(m, nextDayOfMonth(toNumber(m[1]!) ?? 0));
+    const number = toNumber(m[1]!) ?? 0;
+    if (/[號号]$/.test(m[0]) && number >= 1 && number <= 31 && /^(?:$|[\s，,。、；;！!？?]|[上下中]午|早上|晚上)/.test(text.slice(end))) refuse(m.index, end);
+  });
+
   // ── time of day ──
   /** The end of a range that begins at `end` for a start of `startH:startMin`: HH:MM and where it ends, or null. */
   const rangeEnd = (end: number, startH: number, startMin: number): { until: string; end: number } | null => {
@@ -424,15 +491,21 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
       if (rawH === null || rawH > 24) return null;
       min = minutesOf(r[5], r[6]);
       // "下午3點到5點": the end follows the start's half of the day unless it names its own
-      h = r[1] ? periodHour(r[1], rawH).h : rawH <= startH && rawH < 12 ? rawH + 12 : rawH;
+      h = r[1] ? periodHour(r[1], rawH).h : rawH * 60 + min <= startH * 60 + startMin && rawH < 12 ? rawH + 12 : rawH;
     }
     if (h > 23 || min > 59 || h * 60 + min <= startH * 60 + startMin) return null;
     return { until: `${pad(h)}:${pad(min)}`, end: end + r[0].length };
   };
   /** Takes [start,end) as the time (and its range end, if one follows); false when not taken. */
   const setTime = (start: number, end: number, h: number, min: number, shift = 0): boolean => {
-    if (time || h > 23 || min > 59) return false;
+    if (h > 23 || min > 59) return false;
     const range = rangeEnd(end, h, min);
+    const last = range?.end ?? end; // a clock that cannot be used is refused with its end ("1點到1點半")
+    // A deadline has no clock: "截止 1/7 23:59", "下午5點前" must not become the time to do it.
+    const head = text.slice(0, start);
+    const dueClock = DEADLINE_AFTER.test(text.slice(last)) || DEADLINE_BEFORE.test(head)
+      || spans.some((s) => s.kind === "deadline" && s.end <= start && head.slice(s.end).trim() === "");
+    if (time || dueClock) { refuse(start, last); return false; }
     if (range && isIgnored(start, range.end, "time")) { blocked.push({ start, end: range.end }); return false; }
     if (!take(start, range ? range.end : end, "time")) return false;
     time = `${pad(h)}:${pad(min)}`;
@@ -457,7 +530,11 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
 
   each(new RegExp(`(${PERIOD})\\s*${SPOKEN_CLOCK}`, "u"), (m) => {
     const clock = readClock(m, 2, m[1]!);
-    if (clock) setTime(m.index, m.index + m[0].length, clock.h, clock.min, clock.shift);
+    if (!clock) return;
+    // 中午 is around noon: "中午5點" is neither 05:00 nor a sure 17:00.
+    const said = toNumber(m[2]!)!;
+    if (m[1] === "中午" && said >= 5 && said <= 10) return refuse(m.index, m.index + m[0].length);
+    setTime(m.index, m.index + m[0].length, clock.h, clock.min, clock.shift);
   });
   each(/\b(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b\.?/i, (m) => {
     const h12 = Number(m[1]) % 12;
@@ -508,7 +585,7 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   each(new RegExp(`(?<![\\d.:])(\\d{1,3}|${CN_NUM})\\s*(?:分鐘|分钟|minutes?|mins?)${SPAN_END}`, "iu"), (m) => { const n = toNumber(m[1]!); if (n !== null) setDuration(m, n); });
   each(new RegExp(`(?<![\\d.:])(\\d{1,2}(?:\\.\\d)?|${CN_NUM})\\s*個?(?:小時|小时|hours?|hrs?)(?![後后內内前\\p{L}])`, "iu"), (m) => { const n = /^[\d.]+$/.test(m[1]!) ? Number(m[1]) : toNumber(m[1]!); if (n !== null) setDuration(m, n * 60); });
   each(/(?<![\d.])(?:一個半|1\.5個?|一个半)(?:小時|小时)/, (m) => setDuration(m, 90));
-  each(/半個?(?:小時|小时)/, (m) => setDuration(m, 30));
+  each(/半個?(?:小時|小时)(?![後后內内前])/, (m) => setDuration(m, 30));
 
   // ── mode, parking, reminders ──
   if (recur) {
@@ -543,10 +620,15 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
 
   // ── fill in what the words imply ──
   // the earliest phrase in the text is the day; later ones go back to the title
-  const keep = (cands: Array<{ span: TaskSpan }>): number => {
+  // A later phrase naming another day is refused, not silently left behind.
+  const keep = (cands: Array<{ span: TaskSpan; date: string }>): number => {
     let best = -1;
     cands.forEach((c, i) => { if (best < 0 || c.span.start < cands[best]!.span.start) best = i; });
-    cands.forEach((c, i) => { if (i !== best) spans.splice(spans.indexOf(c.span), 1); });
+    cands.forEach((c, i) => {
+      if (i === best) return;
+      spans.splice(spans.indexOf(c.span), 1);
+      if (c.date !== cands[best]!.date) refuse(c.span.start, c.span.end);
+    });
     return best;
   };
   const dateAt = keep(dateCands);
@@ -554,7 +636,18 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   let whenDate = dateAt < 0 ? null : dateCands[dateAt]!.date;
   let evening = dateAt >= 0 && dateCands[dateAt]!.evening;
   const deadline = deadlineAt < 0 ? null : deadlineCands[deadlineAt]!.date;
-  if (recurWeekday !== null && !whenDate) whenDate = fmt(nextWeekday(todayYmd, recurWeekday, true));
+  // A day the repeat rule names itself; another day written beside it contradicts it.
+  const ruleDay = recurWeekday !== null ? nextWeekday(todayYmd, recurWeekday, true) : recurDay !== null ? nextDayOfMonth(recurDay) : null;
+  if (ruleDay && !whenDate) whenDate = fmt(ruleDay);
+  else if (ruleDay && whenDate && (recurWeekday !== null ? dow(ofId(whenDate)) !== recurWeekday : ofId(whenDate).d !== recurDay)) {
+    const { span } = dateCands[dateAt]!;
+    if (!isIgnored(span.start, span.end, "doubtful")) {
+      spans.splice(spans.indexOf(span), 1);
+      refuse(span.start, span.end);
+      whenDate = fmt(ruleDay);
+      evening = false;
+    }
+  }
   if (!whenDate && (time || recur || daypart) && !someday) {
     const timePassed = nowTime !== null && !timeDayShift && (time !== null ? time <= nowTime : daypart !== null && DAYPART_END[daypart] <= nowTime);
     whenDate = fmt(addDays(todayYmd, timePassed ? 1 : 0));
@@ -592,14 +685,14 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     remind: reminders.length > 0,
     tags,
     spans,
-    when_stated: dateAt >= 0 || recurWeekday !== null,
-    doubtful: doubtfulPieces(text, raw, spans, ignore),
+    when_stated: dateAt >= 0 || ruleDay !== null,
+    doubtful: doubtfulPieces(text, raw, spans, refused, ignore),
   };
 }
 
 /** Pieces left in the title that look like part of a date or time (see DOUBT_PATTERNS). */
-function doubtfulPieces(text: string, raw: string, spans: TaskSpan[], ignore: NonNullable<TaskParseOptions["ignore"]>): DoubtfulPiece[] {
-  const found: DoubtfulPiece[] = [];
+function doubtfulPieces(text: string, raw: string, spans: TaskSpan[], refused: DoubtfulPiece[], ignore: NonNullable<TaskParseOptions["ignore"]>): DoubtfulPiece[] {
+  const found: DoubtfulPiece[] = [...refused];
   for (const pattern of DOUBT_PATTERNS) {
     for (const m of text.matchAll(new RegExp(pattern.source, "gu"))) {
       const start = m.index!;

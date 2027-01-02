@@ -23,7 +23,7 @@ import { Button, Pressable } from "../../components/ui";
 import MoveToDialog from "../../components/MoveToDialog";
 import TitleTagRow from "../../components/TitleTagRow";
 import type { ModuleScreenProps } from "../types";
-import { createQuickTaskUnder, quickTaskFromReading } from "../taskParts";
+import { createQuickTaskUnder, quickTaskFromReading, unscheduledTask } from "../taskParts";
 import { inboxTagId, pendingCaptures } from "./inbox";
 import { openQuickCapture } from "./openQuickCapture";
 import { displayTitle } from "../../lib/noteLabel";
@@ -100,7 +100,9 @@ export function Inboxed({ onOpenNode, inTab = false, spaceId }: { onOpenNode: (i
   async function makeTask(node: ContentNode) {
     const first = (node.markdown || node.title).trim().split("\n", 1)[0] ?? "";
     const reading = taskFromLine(first, { ...dayAndClock(), locale: getLocale() });
-    await createQuickTaskUnder(node.id, quickTaskFromReading({ ...reading, title: reading.title || displayTitle(node.title) }));
+    const unread = reading.doubtful[0]?.text;
+    await createQuickTaskUnder(node.id, unread ? unscheduledTask(first) : quickTaskFromReading({ ...reading, title: reading.title || displayTitle(node.title) }));
+    if (unread) addToast(t("Didn't understand this part: “{piece}”. The task has no date.", { piece: unread }), "info");
     await file(node);
   }
 

@@ -1,21 +1,20 @@
-// A browser editor as the tests need it: a real CodeMirror state with the browser's own merge engine (frontend modules/collab/engine.ts, the one
-// the room's kind asks for), fed by frames and sending batches the way the browser does (one in flight, resent with the same key after a lost
+// A browser editor as the tests need it: a real CodeMirror state with the browser's own merge engine (frontend modules/collab/engine.ts), fed by frames and sending batches the way the browser does (one in flight, resent with the same key after a lost
 // answer). What crosses between it and the room goes through JSON, as on the wire.
 // Used by the room tests and the randomized convergence test; not shipped code.
 
 import { EditorState, Text } from "@codemirror/state";
 import type { CollabFrame } from "@onden/contract";
 import type { Room } from "../../modules/collab/room.js";
-import { clientEngineFor, type CollabClientEngine } from "../../../../frontend/src/modules/collab/engine.js";
+import { clientEngineFor } from "../../../../frontend/src/modules/collab/engine.js";
 
-const ENGINE_A = await clientEngineFor(undefined), ENGINE_B = await clientEngineFor("eg-walker");
+const ENGINE = await clientEngineFor("eg-walker");
 
 const wire = <T,>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
 
 export class CollabEditorSim {
   state: EditorState;
   clientId: string;
-  private readonly engine: CollabClientEngine;
+  private readonly engine = ENGINE;
   /** Frames from the room, in the order the stream delivers them. */
   inbox: CollabFrame[] = [];
   /** The batch this client has sent and not yet seen answered, with its key. */
@@ -27,7 +26,6 @@ export class CollabEditorSim {
   constructor(readonly name: string, readonly room: Room, canEdit = true) {
     const joined = room.join({ actorId: name, name, tokenId: undefined }, canEdit, (frame) => { this.inbox.push(wire(frame)); });
     this.clientId = joined.member.client_id;
-    this.engine = room.engine.follows ? ENGINE_B : ENGINE_A;
     this.state = EditorState.create({ doc: joined.doc, extensions: [this.engine.extension({ version: joined.version, clientID: this.clientId, history: wire(joined.history) })] });
   }
 
@@ -48,7 +46,6 @@ export class CollabEditorSim {
       // A stream frame starting before what this client has seen (a replay) is trimmed to what is new.
       if (have < frame.from) throw new Error(`gap: client at ${have}, frame from ${frame.from}`);
       const skip = Math.max(0, have - frame.from);
-      // One update at a time: engine A's room rebases the same way (engine.ts rebase).
       for (const u of frame.updates.slice(skip)) {
         this.state = this.engine.receive(this.state, { clientID: u.client_id, changes: u.changes }).transaction.state;
       }

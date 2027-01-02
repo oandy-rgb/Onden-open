@@ -17,7 +17,7 @@ import { paragraphsChanged, type TypingAt } from "../../services/typingNow.js";
 import { splitParagraphs } from "@onden/markdown";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { storedWriter, typingDay, type TypingWrite } from "../../spine/typingMarks.js";
-import { createCollabEngine, EXTERNAL_CLIENT, sectionsOf, type ReceiveResult, type RoomEngine } from "./engine.js";
+import { createRoomEngine, EXTERNAL_CLIENT, sectionsOf, type ReceiveResult, type RoomEngine } from "./engine.js";
 
 /** One immutable SSE packet per broadcast. JSON escapes CR and LF, so the payload is one data line.
  * The event id describes this frame even when another update arrives before a slow stream drains. */
@@ -47,8 +47,7 @@ export function framesOf(text: string): { blocks: { block: string; frame: Collab
 }
 
 /** The time each person's typing took of this server's thread in the current second (ROOM_LIMITS.workMsPerSecond), over all their editors and rooms.
- *  Where the room's engine asks for it (`holds`), one request that took more than a whole second's share keeps its sender out for as long as that
- *  much takes to earn, so it cannot be sent again the next second. */
+ *  One request that took more than a whole second's share keeps its sender out for as long as that much takes to earn, so it cannot be sent again the next second. */
 const workOf = new Map<string, { startedAt: number; ms: number }>();
 export const collabWork = {
   spentBy(actorId: string, now = Date.now()): number {
@@ -59,7 +58,7 @@ export const collabWork = {
   },
   /** Nobody has spent anything (every room is closing; the tests start each from here). */
   clear(): void { workOf.clear(); },
-  charge(actorId: string, ms: number, holds = false, now = Date.now()): void {
+  charge(actorId: string, ms: number, now = Date.now()): void {
     let w = workOf.get(actorId);
     if (!w || now - w.startedAt >= 1000) {
       if (workOf.size > 5_000) for (const [id, other] of workOf) if (now - other.startedAt >= 1000) workOf.delete(id);
@@ -67,7 +66,7 @@ export const collabWork = {
     }
     w.ms += ms;
     // the window of an over-large request ends `ms / share` seconds from now
-    if (holds && ms > ROOM_LIMITS.workMsPerSecond) w.startedAt = Math.max(w.startedAt, now + (ms / ROOM_LIMITS.workMsPerSecond - 1) * 1000);
+    if (ms > ROOM_LIMITS.workMsPerSecond) w.startedAt = Math.max(w.startedAt, now + (ms / ROOM_LIMITS.workMsPerSecond - 1) * 1000);
   },
 };
 
@@ -91,7 +90,7 @@ export type RoomTiming = {
 export const ROOM_TIMING: RoomTiming = { idleFlushMs: 1500, maxFlushMs: 5000 };
 
 
-type Segment = { author: Person; changes: ChangeSet; /** Room version after its last update. */ upTo: number; /** Being stored: later typing starts a new segment. */ sealed: boolean; /** Engine B: the last edit of each editor in it. */ typed: Map<string, number> };
+type Segment = { author: Person; changes: ChangeSet; /** Room version after its last update. */ upTo: number; /** Being stored: later typing starts a new segment. */ sealed: boolean; /** The last edit of each editor in it. */ typed: Map<string, number> };
 
 type Member = {
   clientId: string;
@@ -145,7 +144,7 @@ export class Room {
   /** The day each client id was issued (spine/typingMarks.ts `born`). */
   private born = new Map<string, string>();
   /**
-   * Engine B, of each editor whose edits the note holds: `held`, how many of them its text holds as far as this room knows; `marked`, how many of
+   * Of each editor whose edits the note holds: `held`, how many of them its text holds as far as this room knows; `marked`, how many of
    * those a version this room wrote says it took (spine/typingMarks.ts). The one record of both: a joiner is told `marked` only, so the room never
    * says more than the database does. Edits held and not marked (their store changed nothing; a save from outside held them) are marked with the
    * next version the room's store makes.
@@ -171,7 +170,7 @@ export class Room {
     private readonly store: RoomStore,
     private readonly timing: RoomTiming = ROOM_TIMING,
     maxLength = Number.MAX_SAFE_INTEGER,
-    engine: RoomEngine = createCollabEngine(markdown, { maxLength }),
+    engine: RoomEngine = createRoomEngine(markdown, { maxLength }),
   ) {
     this.engine = engine;
     this.savedText = markdown;
@@ -192,7 +191,7 @@ export class Room {
 
   // ── members ──────────────────────────────────────────────────────────────
 
-  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown; typing?: CollabJoin["typing"]; typing_unstored?: CollabJoin["typing_unstored"] } {
+  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history: unknown; typing?: CollabJoin["typing"]; typing_unstored?: CollabJoin["typing_unstored"] } {
     this.assertOpen();
     const full = () => this.members.size >= ROOM_LIMITS.members || this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom;
     if (full()) this.removeGoneEditorOf(person);
@@ -213,12 +212,12 @@ export class Room {
     const history = this.engine.history();
     const typing = canEdit ? this.typingState() : undefined;
     const stored = this.segments.length === 0 && this.text === this.savedText;
-    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}), ...(typing ? (stored ? { typing } : { typing_unstored: typing }) : {}) };
+    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), history, ...(typing ? (stored ? { typing } : { typing_unstored: typing }) : {}) };
   }
 
   /** What a joiner is told of the typing behind its text. `start` begins at a text the note holds, whether or not all of it is stored. */
   private typingState(): CollabJoin["typing"] {
-    const start = this.engine.typing?.kept();
+    const start = this.engine.typing.kept();
     if (!start) return undefined;
     // (every editor this room has named, the joiner with them: one that types later than the joiner's history still has its day known to it)
     const writers = this.authors.keys();
@@ -381,7 +380,7 @@ export class Room {
     try {
       return this.place(m.person, clientId, baseVersion, sent, batchKey);
     } finally {
-      collabWork.charge(m.person.actorId, performance.now() - started, this.engine.holdsDearSenders);
+      collabWork.charge(m.person.actorId, performance.now() - started);
     }
   }
 
@@ -399,14 +398,14 @@ export class Room {
   }
 
   /**
-   * The edits of one of this room's engine-B editors, sent with a save (services/typingDelivery.ts): those the room does not hold are placed as its
+   * The edits of one of this room's editors, sent with a save (services/typingDelivery.ts): those the room does not hold are placed as its
    * typing, made on the room version `version`, and stored. An edit is known by its id: another one under a held id is `rewritten`. `not_here`:
    * this room cannot take them (it does not number edits, did not issue the id, has trimmed too much, or one of them was made on an edit it
    * does not hold, which only the note's own judgement can place) and nothing was placed or lost.
    */
   async deliver(clientId: string, version: number, edits: readonly LiveEdit[]): Promise<"stored" | "rewritten" | "not_here"> {
     const history = this.engine.history();
-    if (!history || !this.authors.has(clientId)) return "not_here";
+    if (!this.authors.has(clientId)) return "not_here";
     const held = new Map(history.edits.map((e) => [e.id, JSON.stringify(e.ops)] as const));
     const known = new Set([...held.keys(), ...history.heads, ...edits.map((e) => e.id)]);
     if (edits.some((e) => e.parents.some((p) => !known.has(p)))) return "not_here";
@@ -420,7 +419,7 @@ export class Room {
     if (!author || this.sealed.has(clientId) || !usable()) return false;
     const started = performance.now();
     const placed = changes.length === 0 || this.place(author, clientId, baseVersion, changes, null).ok;
-    collabWork.charge(author.actorId, performance.now() - started, this.engine.holdsDearSenders);
+    collabWork.charge(author.actorId, performance.now() - started);
     // (a store already ending may not have seen what was just placed: the next turn of this loop does)
     do { await this.flush(); } while (this.segments.length > 0 && usable());
     return placed && usable() && this.segments.length === 0;
@@ -485,7 +484,7 @@ export class Room {
     try {
       return this.placeCursor(m, version, anchor, head);
     } finally {
-      collabWork.charge(m.person.actorId, performance.now() - started, this.engine.holdsDearSenders);
+      collabWork.charge(m.person.actorId, performance.now() - started);
     }
   }
 
@@ -642,8 +641,8 @@ export class Room {
   private tellStored(upTo = this.savedVersion): void {
     this.savedVersion = this.segments.length === 0 ? this.engine.version : upTo;
     // The note's text is the room's at that version unless a change from outside came after it: only then may a record start there.
-    const start = this.engine.typing && this.engine.since(this.savedVersion)?.every((u) => u.clientID !== EXTERNAL_CLIENT) === true;
-    if (start) this.engine.typing!.saved(this.savedVersion, this.savedText);
+    const start = this.engine.since(this.savedVersion)?.every((u) => u.clientID !== EXTERNAL_CLIENT) === true;
+    if (start) this.engine.typing.saved(this.savedVersion, this.savedText);
     this.broadcast({ kind: "saved", version: this.savedVersion, ...(start ? { start } : {}) });
   }
 

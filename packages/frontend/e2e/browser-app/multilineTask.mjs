@@ -100,9 +100,29 @@ try {
   check("after a reload there are still three tasks", (await myTasks()).length === 3);
   check("and the note still has the tick on the middle line", /^- \[x\] 做習題三/mi.test(await noteBody()));
   await shot("5-reloaded");
+
+  // The other way round: the word picked on an empty line first, the title typed after it.
+  const FIRST = "00000000-0000-4000-8000-0000000d1e03";
+  check("a second note is made", (await call("POST", "/api/nodes", { id: FIRST, title: "先選再打", markdown: "開頭\n\n" })).status === 201);
+  await page.goto(`${site.base}?view=notes&node=${FIRST}`);
+  await editor.waitFor({ timeout: 60_000 });
+  await page.getByText("開頭").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("{{");
+  await page.locator(".slash-menu-source").first().waitFor({ timeout: 20_000 });
+  await page.keyboard.press("Enter");
+  await page.locator(".cm-content", { hasText: "{{task}}" }).waitFor({ timeout: 20_000 });
+  await page.keyboard.type("買牛奶");
+  const first = await until(async () => { const b = (await call("GET", `/api/nodes/${FIRST}`)).body.markdown; return b.includes("買牛奶") ? b : null; });
+  check("the title sits between the box and the word", !!first && /^- \[ \] 買牛奶 \{\{task\}\}$/m.test(first), JSON.stringify(first));
+  const titled = await until(async () => (await call("GET", "/api/bootstrap")).body.tasks?.find((t) => t.title === "買牛奶"));
+  check("and it is a task", !!titled);
+  await shot("6-word-first");
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
-  console.log("FAIL  script error:", String(error).split("\n")[0]);
+  console.log("FAIL  script error:", String(error).split("\n").slice(0, 6).join(" / "));
   results.push(false);
   await shot("failed").catch(() => {});
 }

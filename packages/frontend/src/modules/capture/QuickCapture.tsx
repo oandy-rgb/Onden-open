@@ -662,6 +662,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
                 <ReadDays days={task} disabled={busy} onPick={pickDay} />
               </div>
             )}
+            {images.length === 0 && !intoSpace && reading.unread && <p className="quick-capture-hint quick-capture-task" role="status">{t("Didn't understand this part: “{piece}”. It will be saved as a note.", { piece: reading.unread })}</p>}
             {/* A press on a day leaves the cursor in the box, so closing the picker gives it back there. */}
             {sent && (
               <div className="quick-capture-reading" onMouseDown={keepFocus}>

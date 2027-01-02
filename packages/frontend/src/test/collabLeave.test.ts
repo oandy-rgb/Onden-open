@@ -8,16 +8,16 @@
 // The tabs themselves are helpers/collabPages.ts; many tabs doing anything at random is helpers/collabTabsRandom.ts.
 //
 //   COLLAB_SEEDS=1,2,3 COLLAB_RUNS=200 npx vitest run src/test/collabLeave.test.ts
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
+import { CUTS, NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
-/** Every case runs once per merge engine of the room. */
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-beforeEach(() => { rooms.kind = of; });
+/** Every case runs with a cut page that stays in its room, and with one that ends its session. */
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
 
 describe("cut off from a shared note and typing on", () => {
   // The room took the word; the page never heard that the note holds it. The person then corrects it offline.
@@ -382,7 +382,6 @@ describe("a closed tab's record handed over while this browser's storage is full
 describe("composing a word while what a left room kept is handed over", () => {
   // (these are about a page that left its room: a page that stays through the cut composes in the room, session.test.ts)
   beforeEach(() => { rooms.stays = false; });
-  afterEach(() => { rooms.stays = true; });
   /** Bo is cut off with a word the room never had, and Ann types meanwhile: Bo's page has something to hand back. */
   async function boLeftBehind() {
     const { server, pages: [ann, bo] } = await peopleOnNote("ann", "bo");

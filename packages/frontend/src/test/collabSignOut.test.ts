@@ -3,13 +3,13 @@
 // (test/helpers/collabPages.ts).
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { PROPS_RUNS } from "../../../../scripts/lib/testSeed.mjs";
-import { checkLines, closeTabs, conflicted, eachTestStartsClean, keptVersions, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page, rooms } from "./helpers/collabPages";
+import { CUTS, checkLines, closeTabs, conflicted, eachTestStartsClean, keptVersions, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
-/** Every case runs once per merge engine of the room. */
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-beforeEach(() => { rooms.kind = of; });
+/** Every case runs with a cut page that stays in its room, and with one that ends its session. */
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
 
 describe("signing out of a shared note", () => {
   it("granted while another goes on typing: no record of the note's text stays on this device", async () => {

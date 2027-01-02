@@ -1,10 +1,8 @@
 // The live-editing channel (experiment, off by default): what the browser and the server say to each other
 // about one note's room. Pure types, like the rest of this package. docs/architecture/realtime-collab.md.
 //
-// `changes` is the engine's own form, read only by the two sides of that engine. Engine A (the default): a CodeMirror ChangeSet as `toJSON()`
-// gives it. Engine B: one edit, `{ id, parents, ops }` (@onden/markdown/replay LiveEdit).
-// The browser takes the room's updates ONE AT A TIME (the room rebases the same way, modules/collab/engine.ts), never a frame
-// folded into one change: that is part of the protocol, not a detail.
+// `changes` is the merge engine's own form (Eg-walker), read only by its two sides: one edit, `{ id, parents, ops }` (@onden/markdown/replay
+// LiveEdit). The browser takes the room's updates ONE AT A TIME, never a frame folded into one change: that is part of the protocol, not a detail.
 // A `client_id` is issued by the server at join and tells one open editor from another: the server maps it to the
 // signed-in person, so an update can never be written under someone else's name.
 
@@ -28,11 +26,12 @@ export type CollabJoin = {
   /** False for a person who may read but not edit the note: they see everything and send nothing. */
   can_edit: boolean;
   participants: CollabParticipant[];
-  /** Absent: engine A. `eg-walker` (engine B): the room's updates carry each edit with the ids it was made on, and `history` is what the room
-   *  holds of them (the engine's own form). Sent only to a page that listed it in the join's `engines`. */
+  /** `eg-walker`: the room's updates carry each edit with the ids it was made on, and `history` is what the room holds of them (the engine's
+   *  own form). Sent only to a page that listed it in the join's `engines`. Absent: the room is on a server from before this was the only
+   *  engine (a joined device may talk to one), whose updates this page cannot read, so it does not join. */
   engine?: "eg-walker";
   history?: unknown;
-  /** Engine B: `doc` is a text the note holds, and this is what it holds of each writer in `history` and of this editor. `epoch`: this one
+  /** `doc` is a text the note holds, and this is what it holds of each writer in `history` and of this editor. `epoch`: this one
    *  making of the room. `taken`: how many of the writer's edits the note's versions record. A later one may
    *  be in the note's text already, or not be stored yet, so `taken` alone does not decide whether to send one again: a save that carries `typing`
    *  (backend services/typingDelivery.ts) leaves that to the server. `born`: the day the
@@ -40,7 +39,7 @@ export type CollabJoin = {
    *  `history`): a text the note holds and the room's edits since, going back at least as far as the room still takes a new edit from.
    *  Absent: not to be used as the start of a record of this editor's typing. */
   typing?: CollabTypingStart;
-  /** Engine B: the same where `doc` is NOT yet a text the note holds (typing waits to be stored). `start` still begins at one, so a page that
+  /** The same where `doc` is NOT yet a text the note holds (typing waits to be stored). `start` still begins at one, so a page that
    *  loses this room can record the words it was given under the writers who typed them. A field of its own: a page that takes `typing`
    *  takes `doc` for stored. */
   typing_unstored?: CollabTypingStart;

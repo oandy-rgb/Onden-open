@@ -10,7 +10,6 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import { Room, collabWork, type RoomStore } from "../../../../backend/src/modules/collab/room";
 import { mergeBody } from "../../../../backend/src/services/eventLog/bodyMergeMoves";
 import { createRoomEngine } from "../../../../backend/src/modules/collab/engine";
-import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import type { RoomLeft } from "../../lib/data/roomLeave";
 import { RECORDS_TYPING } from "../../lib/data/typingDue";
@@ -50,12 +49,13 @@ const roomTail = (writer: string): string | null => {
 export const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", markdown, source_type: "manual" as const, node_type: "content" as const });
 const offline = () => Object.assign(new TypeError("offline"), { collab: "offline" as const });
 
-/** Which merge engine the test's rooms run: each suite runs once per engine. */
-/** `stays` false: an Eg-walker page ends its session over a broken connection, as a page whose network does not carry the room's stream does:
- *  what it had then goes by the record. */
-export const rooms: { kind: CollabEngineKind; stays?: boolean } = { kind: "ot" };
+/** `stays` false: a page ends its session over a broken connection, as a page whose network does not carry the room's stream does: what it
+ *  had then goes by the record. Suites where that matters run once each way (`CUTS`). */
+export const rooms: { stays: boolean } = { stays: true };
 /** Whether a page cut off for a short while is still in its room. */
-export const stays = () => rooms.kind === "eg-walker" && rooms.stays !== false;
+export const stays = () => rooms.stays;
+/** The two ways a suite runs: [name, rooms.stays]. */
+export const CUTS = [["stays in the room", true], ["ends its session", false]] as const;
 
 /** The server: the note, its room, and the rooms that closed idle. */
 export class NoteServer {
@@ -113,7 +113,7 @@ export class NoteServer {
   deliveries = 0;
   handBacks = 0;
   open(): Room {
-    if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(rooms.kind, this.body, { maxLength: 1e7 }));
+    if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(this.body, { maxLength: 1e7 }));
     return this.room;
   }
   async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
@@ -455,7 +455,7 @@ export class Page {
           room = this.server.open();
           const joined = room.join({ actorId: this.name, name: this.name, tokenId: undefined }, true, () => {});
           if (this.device && joined.doc !== this.device.body) { room.leave(joined.member.client_id); throw Object.assign(new Error("closed"), { collab: "behind" }); }
-          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history), ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}) } : {}) };
+          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, engine: "eg-walker" as const, history: structuredClone(joined.history), ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}) };
         });
         await this.meanwhile("join");
         return answer;
@@ -524,9 +524,10 @@ export class Page {
       timing: { sendDebounceMs: 100, resendMs: 500, cursorMs: 100, troubleMs: 2000, silenceMs: 60_000, settleMs: 1000 },
     });
     this.session = session;
+    // (in place of asking for the room again, once it has been out of reach for troubleMs)
+    const inner = session as unknown as { reconnect(): Promise<void>; end(reason: "connection"): void };
+    if (!rooms.stays) inner.reconnect = async () => inner.end("connection");
     if (await session.start() !== "joined" && this.session === session) this.session = null;
-    const inner = session as unknown as { engine?: object };
-    if (rooms.stays === false && inner.engine) inner.engine = { ...inner.engine, staysThroughBreaks: undefined };
   }
 
   /** Puts a line of its own before line `where`. */
@@ -767,7 +768,7 @@ export const onceOnly = (server: NoteServer, ...lines: string[]) => {
 export const records = (user = "") => Object.keys(localStorage).filter((key) => /onden\.(collab\.left|typing\.tail):/.test(key) && key.includes(user && `user-${user}`)).map((key) => localStorage.getItem(key) ?? "").join("");
 
 /** Whether what leaves a room goes as a typing record (lib/data/draftRoomHold.ts), not as the list (roomLeave.ts). */
-export const asRecords = () => RECORDS_TYPING && rooms.kind === "eg-walker";
+export const asRecords = () => RECORDS_TYPING;
 
 /** Tabs of one person share its storage; the test's browser has no Web Locks, as on a plain http address. */
 export async function tabs(...names: string[]) {

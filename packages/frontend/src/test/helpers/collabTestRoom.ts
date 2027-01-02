@@ -1,10 +1,8 @@
 // A room for the tests of the editor's side: the real server engine (backend modules/collab/engine.ts) behind the transport the
 // session talks to, with the delivery of frames and answers in the test's hands. Not shipped code.
 
-import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { createRoomEngine } from "../../../../backend/src/modules/collab/engine";
-import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { editsOfChanges } from "@onden/markdown/replay";
 import { TYPING_MAX_UPDATES } from "@onden/markdown/contract";
 import type { CollabTransport } from "../../modules/collab/session";
@@ -32,8 +30,8 @@ export class TestRoom {
   private typed = new Map<string, number>();
   private heads: string[] = [];
 
-  constructor(text: string, kind: CollabEngineKind = "ot") {
-    this.engine = createRoomEngine(kind, text, { maxLength: 1e6 });
+  constructor(text: string) {
+    this.engine = createRoomEngine(text, { maxLength: 1e6 });
   }
 
   private emit(frame: CollabFrame, only?: string): void {
@@ -51,17 +49,12 @@ export class TestRoom {
 
   /** Someone else types. */
   type(clientId: string, at: number, insert: string, remove = 0): void {
-    const length = this.engine.doc.length;
-    const changes = ChangeSet.of({ from: at, to: at + remove, insert }, length);
-    let sent: unknown = changes.toJSON();
     const history = this.engine.history();
-    if (history) {
-      const n = (this.typed.get(clientId) ?? 0) + 1;
-      this.typed.set(clientId, n);
-      // made on everything the room holds now
-      this.heads = history.edits.length ? [history.edits.at(-1)!.id] : history.heads;
-      sent = { id: `${clientId}:${n}`, parents: this.heads, ops: editsOfChanges([{ from: at, to: at + remove, insert }], this.engine.doc) };
-    }
+    const n = (this.typed.get(clientId) ?? 0) + 1;
+    this.typed.set(clientId, n);
+    // made on everything the room holds now
+    this.heads = history.edits.length ? [history.edits.at(-1)!.id] : history.heads;
+    const sent = { id: `${clientId}:${n}`, parents: this.heads, ops: editsOfChanges([{ from: at, to: at + remove, insert }], this.engine.doc) };
     const r = this.engine.receive(this.engine.version, clientId, [sent]);
     if (!r.ok) throw new Error(r.reason);
     this.emit({ kind: "updates", from: r.version - r.accepted.length, updates: r.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
@@ -81,8 +74,7 @@ export class TestRoom {
       join: async () => {
         if (this.failJoin) throw new Error("no");
         const client_id = `c${++this.clients}`;
-        const history = this.engine.history();
-        const join: CollabJoin = { client_id, version: this.engine.version, doc: this.engine.doc.toString(), can_edit: true, participants: [{ client_id, name: "me", slot: 0, can_edit: true }], ...(history ? { engine: "eg-walker" as const, history: structuredClone(history) } : {}) };
+        const join: CollabJoin = { client_id, version: this.engine.version, doc: this.engine.doc.toString(), can_edit: true, participants: [{ client_id, name: "me", slot: 0, can_edit: true }], engine: "eg-walker", history: structuredClone(this.engine.history()) };
         return join;
       },
       send: async (_note, clientId, version, changes, key) => {

@@ -52,6 +52,7 @@ import { observeSize } from "../lib/observeSize";
 import { SplitDropHint, SplitControls, SplitPages } from "./splitView";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
 import AppTopbar from "./AppTopbar";
+import GatePenBuffer from "./GatePenBuffer";
 import GateTypingBuffer from "./GateTypingBuffer";
 import MembershipGate from "./MembershipGate";
 import DeviceNotices from "./DeviceNotices";
@@ -625,6 +626,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         onOpenNote={openActiveNote}
         refresh={refresh}
       />
+      {!accessRevoked && <GatePenBuffer active={membershipGated} />}
     </main>
     </FollowWikilink>
     </DecisionsProvider></MissingPartsInPlace>

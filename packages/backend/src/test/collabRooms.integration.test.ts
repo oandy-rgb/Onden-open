@@ -26,20 +26,19 @@ import { collabModule } from "../modules/collab/index.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { countBodyEditMisses } from "../services/bodyEdits.js";
-import { asSent, ENGINES, FOLLOWS, runsEngine } from "./helpers/engineTyping.js";
+import { asSent, FOLLOWS } from "./helpers/engineTyping.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
 afterAll(async () => { await pool.end(); });
 
-/** Joins as a page that follows every engine, and types as the page of the room's engine does. */
+/** Joins as a page that follows the room's engine, and types as that page does. */
 const joinRoom = (...[actor, workspaceId, noteId, push, how]: Parameters<typeof collabRooms.join>) =>
   collabRooms.join(actor, workspaceId, noteId, push, { follows: FOLLOWS, ...how });
 const submitTyping = (...[actor, workspaceId, noteId, client, version, updates, key]: Parameters<typeof collabRooms.submit>) =>
   collabRooms.submit(actor, workspaceId, noteId, client, version, asSent(roomOf(workspaceId, noteId)?.engine, client, version, updates) as typeof updates, key);
 
-describe.skipIf(!isTestDb).each(ENGINES)("live-editing room (DB), engine %s", (kind) => {
-  runsEngine(kind);
+describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   let ws = "";
   let owner: ActorCtx, ann: ActorCtx, bo: ActorCtx, reader: ActorCtx, suggester: ActorCtx, stranger: ActorCtx;
   // People the tests take off the note: the file's tests run in any order, so each of these is used by one test only.

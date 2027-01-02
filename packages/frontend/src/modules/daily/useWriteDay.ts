@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { addToast, getSelectedId, subscribeSelectedId } from "../../lib/appStore";
-import { focusEditorWhenOpen } from "../../lib/editorCaretStore";
+import { writeInEditor } from "../../lib/editorCaretStore";
 import { dayNotes, writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 
@@ -21,16 +21,13 @@ function discardWhenLeft(id: string) {
   });
 }
 
-/** The caret goes to the end of the note's text so a touch device raises its keyboard without a second tap. */
-const END = Number.MAX_SAFE_INTEGER;
-
 /** `space`: whose diary (dayNotes.openDay); absent: the person's own day note. */
 export function useWriteDay(existing: (date: string) => { id: string } | undefined, onOpenNode: (id: string) => void, space?: string) {
   const t = useT();
   const [starting, setStarting] = useState(false);
   async function writeDay(date: string) {
     const found = existing(date);
-    if (found) { onOpenNode(found.id); focusEditorWhenOpen(found.id, END); return; }
+    if (found) { onOpenNode(found.id); writeInEditor(found.id); return; }
     if (starting) return;
     setStarting(true);
     try {
@@ -41,7 +38,7 @@ export function useWriteDay(existing: (date: string) => { id: string } | undefin
         // queued start could take away another device's written page once both are sent.
         if (opened.created && opened.status === "accepted") discardWhenLeft(opened.node.id);
         onOpenNode(opened.node.id);
-        focusEditorWhenOpen(opened.node.id, END);
+        writeInEditor(opened.node.id);
       }
     } catch (error) {
       writeErrors.report(error, addToast);

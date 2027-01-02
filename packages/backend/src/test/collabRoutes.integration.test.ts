@@ -17,8 +17,7 @@ const { closeAll: closeAllRooms, timing: collabTiming } = collabRooms;
 import { persistActor } from "./helpers/persistActor.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { seedQ } from "./helpers/seedQ.js";
-import { collabEngineKind } from "../services/collabFlag.js";
-import { asSent, ENGINES, FOLLOWS, runsEngine } from "./helpers/engineTyping.js";
+import { asSent, FOLLOWS } from "./helpers/engineTyping.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -26,8 +25,7 @@ vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../d
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
 
-describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", (kind) => {
-  runsEngine(kind);
+describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
   const actors = new Map<string, ActorCtx>();
   let app: Hono<{ Variables: { actor: ActorCtx | null } }>;
   let note = "";
@@ -37,7 +35,7 @@ describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", 
       method, headers: { "content-type": "application/json", ...(who ? { "x-test-actor": who } : {}), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  /** As the page of the room's engine sends it: a join says every engine is followed, typing goes in the engine's own form. */
+  /** As the page sends it: a join says the engine is followed, typing goes in the engine's own form. */
   const call = (who: string | null, method: string, path: string, body?: unknown, headers?: Record<string, string>) => {
     if (path === "/join") return request(who, method, path, { engines: FOLLOWS }, headers);
     if (path !== "/updates") return request(who, method, path, body, headers);
@@ -127,7 +125,7 @@ describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", 
       const [data, id, ...end] = packet.split("\n");
       expect(id).toBe("id: 2");
       expect(end).toEqual(["", ""]);
-      const sent = kind === "ot" ? insert(2, 2, "你\n😀").changes : { id: `${a.client_id}:2`, parents: [`${a.client_id}:1`], ops: [[2, 0, "你\n😀"]] };
+      const sent = { id: `${a.client_id}:2`, parents: [`${a.client_id}:1`], ops: [[2, 0, "你\n😀"]] };
       expect(JSON.parse(data!.slice(6))).toEqual({ kind: "updates", from: 1, updates: [{ client_id: a.client_id, changes: sent }] });
     } finally { await reader.cancel(); }
   });
@@ -367,14 +365,7 @@ describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", 
     expect(text).toContain('"reason":"removed"');
   }, 20_000);
 
-  it("a server not told which engine runs engine B", async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", "");
-    expect(collabEngineKind()).toBe("eg-walker");
-    vi.unstubAllEnvs();
-  });
-
-  it("engine B (the default): a page that does not say it follows it is refused; one that does types edits that are saved into the note", async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", "");
+  it("a page that does not say it follows the engine is refused; one that does types edits that are saved into the note", async () => {
     try {
       await newNote("hello");
       const old = await request("ann", "POST", "/join", {});
@@ -384,7 +375,7 @@ describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", 
       expect(joined).toMatchObject({ engine: "eg-walker", doc: "hello", history: { base: "hello", heads: [], edits: [] } });
       const typed = await request("ann", "POST", "/updates", { client_id: joined.client_id, version: 0, updates: [{ changes: { id: `${joined.client_id}:1`, parents: [], ops: [[5, 0, "!"]] } }] });
       expect(await typed.json()).toEqual({ version: 1 });
-      // an engine A batch is nothing to this room
+      // a batch of ChangeSets (what a page from before this engine sent) is nothing to this room
       expect((await request("ann", "POST", "/updates", { client_id: joined.client_id, version: 1, updates: [insert(6, 6, "?")] })).status).toBe(422);
       await collabRooms.flushAll();
       expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note])).rows[0]!.markdown).toBe("hello!");

@@ -2,20 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { clientEngineFor } from "./engine";
-import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { CollabSession, rejoinDelay, type EndReason } from "./session";
 import { remoteCursors } from "./cursors";
 import { TestRoom } from "../../test/helpers/collabTestRoom";
 
 type CollabHold = ConstructorParameters<typeof CollabSession>[0]["hold"] extends (noteId: string) => infer H ? NonNullable<H> : never;
 
-/** Every test below runs once per merge engine: the session does not know which one the room has. */
-let kind: CollabEngineKind = "ot";
 let loaded: Awaited<ReturnType<typeof clientEngineFor>>;
 const engine = () => loaded;
 let views: EditorView[] = [];
 afterEach(() => { views.forEach((v) => v.destroy()); views = []; document.body.innerHTML = ""; vi.useRealTimers(); });
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(async () => { vi.useFakeTimers(); loaded = await clientEngineFor("eg-walker"); });
 
 /** An editor with a slot for the session's extension, as the markdown editor has. */
 function editor(doc: string) {
@@ -43,7 +40,7 @@ function hold() {
 }
 
 async function join(doc: string, opts: { room?: TestRoom } = {}) {
-  const room = opts.room ?? new TestRoom(doc, kind);
+  const room = opts.room ?? new TestRoom(doc);
   const ed = editor(doc);
   const { h, statuses, released } = hold();
   const ended: EndReason[] = [];
@@ -58,9 +55,6 @@ async function join(doc: string, opts: { room?: TestRoom } = {}) {
 }
 const type = (view: EditorView, at: number, insert: string) => view.dispatch({ changes: { from: at, insert }, userEvent: "input.type" });
 const compose = (view: EditorView, on: boolean) => view.contentDOM.dispatchEvent(new Event(on ? "compositionstart" : "compositionend"));
-
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-beforeEach(async () => { kind = of; loaded = await clientEngineFor(of === "ot" ? undefined : of); });
 
 describe("a session in a room", () => {
   // The server can only tell that this page is still here from what the page sends (a lost network closes nothing).
@@ -77,7 +71,7 @@ describe("a session in a room", () => {
   });
 
   it("takes the room's text without that being the person's typing, and sends nothing for it", async () => {
-    const room = new TestRoom("room text", kind);
+    const room = new TestRoom("room text");
     const { view, session } = await join("stale text", { room });
     expect(view.state.doc.toString()).toBe("room text");
     expect(engine().unconfirmed(view.state)).toBeNull();
@@ -123,8 +117,8 @@ describe("a session in a room", () => {
     // typed text and a remote edit at the same place both stay
     type(view, view.state.doc.length, " end");
     room.type("other", view.state.doc.length - 4, "[x]");
-    // two inserts at one point: engine A puts this editor's last; engine B orders them by the writers' ids (docs/decisions/body-insert-order.md)
-    expect(view.state.doc.toString()).toBe(kind === "ot" ? ">> one two three[x] end" : ">> one two three end[x]");
+    // two inserts at one point are ordered by the writers' ids (docs/decisions/body-insert-order.md)
+    expect(view.state.doc.toString()).toBe(">> one two three end[x]");
   });
 
   it("two people typing at once end with the same text", async () => {
@@ -239,8 +233,11 @@ describe("an IME is composing (zhuyin, pinyin, Japanese…)", () => {
 });
 
 describe("when the room cannot go on", () => {
-  it.runIf(of === "ot")("a stream that stays down ends the session after a few seconds: the editor keeps its text and goes back to ordinary saving", async () => {
-    const { room, view, ended, released, h } = await join("abc");
+  it("on a device with its own copy, a stream that stays down ends the session after a few seconds: the editor keeps its text and goes back to ordinary saving", async () => {
+    const room = new TestRoom("abc");
+    const transport = room.transport.bind(room);
+    room.transport = () => { const t = transport(); return { ...t, join: async (...args) => ({ ...await t.join(...args), own_copy: true as const }) }; };
+    const { view, ended, released } = await join("abc", { room });
     type(view, 3, "d");
     await vi.advanceTimersByTimeAsync(50);
     const stream = [...room.streams.values()][0]!;
@@ -252,7 +249,6 @@ describe("when the room cannot go on", () => {
     expect(released).toMatchObject([{ stored: false }]);
     expect(view.state.doc.toString()).toBe("abcd");
     expect(room.leaves).toHaveLength(1);
-    void h;
   });
 
   /** The network goes: the stream drops and nothing gets through. */
@@ -264,7 +260,7 @@ describe("when the room cannot go on", () => {
     return stream;
   };
 
-  it.runIf(of === "eg-walker")("cut for 9 seconds and back: still in the room, and what was typed meanwhile is in it once", async () => {
+  it("cut for 9 seconds and back: still in the room, and what was typed meanwhile is in it once", async () => {
     const { room, view, ended, released, others, session } = await join("abc");
     const stream = cut(room);
     type(view, 3, "d");
@@ -283,7 +279,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("the connection comes back while a word is being composed: the composition is not broken and both lines are kept", async () => {
+  it("the connection comes back while a word is being composed: the composition is not broken and both lines are kept", async () => {
     const { room, view, ended, session } = await join("abc");
     const stream = cut(room);
     await vi.advanceTimersByTimeAsync(3000);
@@ -304,7 +300,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("cut, and the server that answers again no longer has the room: ends with the words still to be placed", async () => {
+  it("cut, and the server that answers again no longer has the room: ends with the words still to be placed", async () => {
     const { room, view, ended, released } = await join("abc");
     cut(room);
     type(view, 3, "d");
@@ -316,7 +312,7 @@ describe("when the room cannot go on", () => {
     expect(released).toMatchObject([{ stored: false, left: { text: "abcd" } }]);
   });
 
-  it.runIf(of === "eg-walker")("a stream that never comes back though the server answers ends the session in the end", async () => {
+  it("a stream that never comes back though the server answers ends the session in the end", async () => {
     const { room, ended } = await join("abc");
     // every stream opened anew breaks at once, as where a network does not carry it
     const down = () => [...room.streams.values()][0]!.handlers.down();
@@ -328,7 +324,7 @@ describe("when the room cannot go on", () => {
     expect(ended).toEqual(["connection"]);
   });
 
-  it.runIf(of === "eg-walker")("typed after it was taken as away, and the stream comes back by itself: still sent", async () => {
+  it("typed after it was taken as away, and the stream comes back by itself: still sent", async () => {
     const { room, view, ended, session } = await join("abc");
     const [stream] = [...room.streams.values()];
     stream!.handlers.down();
@@ -344,7 +340,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("cut off: what is not in the note yet waits on this device, and says so until the room is back", async () => {
+  it("cut off: what is not in the note yet waits on this device, and says so until the room is back", async () => {
     const { room, view, statuses, session } = await join("abc");
     const [stream] = [...room.streams.values()];
     stream!.handlers.down();
@@ -371,7 +367,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("a stream that stays open and brings nothing ends the session in the end", async () => {
+  it("a stream that stays open and brings nothing ends the session in the end", async () => {
     const { room, view, ended } = await join("abc");
     room.held = true;
     type(view, 3, "d");
@@ -379,7 +375,7 @@ describe("when the room cannot go on", () => {
     expect(ended).toEqual(["connection"]);
   });
 
-  it.runIf(of === "eg-walker")("typing that never gets through to a server that answers ends the session in the end", async () => {
+  it("typing that never gets through to a server that answers ends the session in the end", async () => {
     const { room, view, ended } = await join("abc");
     room.failSend = "offline";
     type(view, 3, "d");
@@ -387,7 +383,7 @@ describe("when the room cannot go on", () => {
     expect(ended).toEqual(["connection"]);
   });
 
-  it.runIf(of === "eg-walker")("leaving with more unsent than one request may carry hands it all over", async () => {
+  it("leaving with more unsent than one request may carry hands it all over", async () => {
     const { room, view, released, session } = await join("");
     cut(room);
     for (let i = 0; i < 450; i++) type(view, i, "a");
@@ -402,7 +398,7 @@ describe("when the room cannot go on", () => {
     expect(released).toMatchObject([{ stored: true }]);
   });
 
-  it.runIf(of === "eg-walker")("each request of a long hand-over goes on from what the room had after the one before", async () => {
+  it("each request of a long hand-over goes on from what the room had after the one before", async () => {
     const { room, view, session } = await join("");
     cut(room);
     for (let i = 0; i < 450; i++) type(view, i, "a");
@@ -414,15 +410,7 @@ describe("when the room cannot go on", () => {
     expect(room.sends.map((s) => [s.version, s.changes.length])).toEqual([[0, 200], [200, 200], [400, 50]]);
   });
 
-  it.runIf(of === "ot")("a hand-over whose changes only make sense together goes up whole", async () => {
-    const { room, view, session } = await join("");
-    for (let i = 0; i < 450; i++) type(view, i, "a");
-    session.stop();
-    await vi.advanceTimersByTimeAsync(100);
-    expect(room.sends[0]!.changes).toHaveLength(450);
-  });
-
-  it.runIf(of === "eg-walker")("a break of ten minutes does not end the session: it is not a silent stream", async () => {
+  it("a break of ten minutes does not end the session: it is not a silent stream", async () => {
     const { room, view, ended, session } = await join("abc");
     cut(room);
     type(view, 3, "d");
@@ -436,7 +424,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("typing on behind a full request does not send that request anew", async () => {
+  it("typing on behind a full request does not send that request anew", async () => {
     const { room, view, session } = await join("");
     room.held = true;
     for (let i = 0; i < 250; i++) type(view, i, "a");
@@ -447,7 +435,7 @@ describe("when the room cannot go on", () => {
     session.stop();
   });
 
-  it.runIf(of === "eg-walker")("more typing than one request may carry goes in several", async () => {
+  it("more typing than one request may carry goes in several", async () => {
     const { room, view, session } = await join("");
     cut(room);
     for (let i = 0; i < 450; i++) type(view, i, "a");
@@ -506,8 +494,8 @@ describe("when the room cannot go on", () => {
   });
 });
 
-describe("the server is upgraded to engine B while a page is in an engine A room", () => {
-  it.runIf(of === "ot")("keeps the words the old room never took, and the next join is in the new room", async () => {
+describe("the server is replaced while a page is in its room", () => {
+  it("keeps the words the old room never took, and the next join is in the new room", async () => {
     const { room, view, ended, released } = await join("abc");
     // the restarted server has no room of the old id
     room.failSend = "behind";
@@ -516,12 +504,11 @@ describe("the server is upgraded to engine B while a page is in an engine A room
     expect(ended).toEqual(["behind"]);
     expect(released).toMatchObject([{ stored: false, left: { text: "abcd", own: true } }]);
     expect(rejoinDelay(ended[0]!, 0)).not.toBeNull();
-    const upgraded = new TestRoom("abcd", "eg-walker");
-    loaded = await clientEngineFor("eg-walker");
-    const again = await join("abcd", { room: upgraded });
+    const replaced = new TestRoom("abcd");
+    const again = await join("abcd", { room: replaced });
     type(again.view, 4, "e");
     await vi.advanceTimersByTimeAsync(100);
-    expect(upgraded.engine.doc.toString()).toBe("abcde");
+    expect(replaced.engine.doc.toString()).toBe("abcde");
     again.session.stop();
   });
 });
@@ -709,7 +696,7 @@ describe("what a page may take as saved", () => {
 
 describe("starting", () => {
   it("without a room (offline, no access) it just says so and touches nothing", async () => {
-    const room = new TestRoom("abc", kind);
+    const room = new TestRoom("abc");
     room.failJoin = true;
     const ed = editor("abc");
     const session = new CollabSession({ noteId: "n", host: ed.host, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
@@ -717,8 +704,24 @@ describe("starting", () => {
     expect(ed.view.state.doc.toString()).toBe("abc");
   });
 
+  it("a room that names no engine (an older server, e.g. a joined device's hub) is left, and the editor's text is not touched", async () => {
+    const room = new TestRoom("room text");
+    const transport = room.transport();
+    const ed = editor("my text");
+    const session = new CollabSession({
+      noteId: "n", host: ed.host,
+      transport: { ...transport, join: async (...args) => { const { engine: _engine, history: _history, ...join } = await transport.join(...args); return join; } },
+      hold: () => hold().h, onOthers: () => {}, onEnd: () => {},
+    });
+    expect(await session.start()).toBe("unavailable");
+    expect(room.leaves).toEqual(["c1"]);
+    expect(ed.view.state.doc.toString()).toBe("my text");
+    expect(room.streams.size).toBe(0);
+    expect(room.sends).toEqual([]);
+  });
+
   it("typing while the join is on its way means the text is not the one the room was built from: start again", async () => {
-    const room = new TestRoom("abc", kind);
+    const room = new TestRoom("abc");
     const ed = editor("abc");
     const session = new CollabSession({ noteId: "n", host: ed.host, transport: room.transport(), hold: () => hold().h, onOthers: () => {}, onEnd: () => {} });
     const starting = session.start();
@@ -726,5 +729,4 @@ describe("starting", () => {
     expect(await starting).toBe("raced");
     expect(room.leaves).toHaveLength(1);
   });
-});
 });

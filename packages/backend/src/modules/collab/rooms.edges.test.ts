@@ -16,9 +16,7 @@ import { notifyMembershipChanged } from "../../services/realtime.js";
 import { collabRooms, type Caller } from "./rooms.js";
 import { collabWork } from "./room.js";
 import { ROOM_LIMITS } from "./limits.js";
-import { useEngineA } from "../../test/helpers/engineA.js";
-
-useEngineA();
+import { editOf, FOLLOWS } from "../../test/helpers/engineTyping.js";
 
 /** What the stand-ins answer from. */
 const world = vi.hoisted(() => ({
@@ -101,6 +99,8 @@ const ann: Caller = { id: "ann", name: "Ann", role: "editor", type: "human" };
 const bo: Caller = { id: "bo", name: "Bo", role: "editor", type: "human" };
 const who = (id: string, extra: Partial<Caller> = {}): Caller => ({ id, name: id, role: "editor", type: "human", ...extra });
 const DEFAULTS = { ...collabRooms.timing };
+/** How a page that follows the room's engine joins. */
+const HOW = { follows: FOLLOWS, admit: null };
 let started = 1_000_000;
 
 beforeEach(() => {
@@ -130,7 +130,7 @@ const sink = () => {
   return { frames, push: (f: CollabFrame) => { frames.push(f); }, of: <K extends CollabFrame["kind"]>(kind: K) => frames.filter((f): f is Extract<CollabFrame, { kind: K }> => f.kind === kind) };
 };
 /** Joins the note's room and keeps the stream open (no leave timer left running). */
-async function enter(actor: Caller, note = "n", options: Parameters<typeof collabRooms.join>[4] = { admit: null }) {
+async function enter(actor: Caller, note = "n", options: Parameters<typeof collabRooms.join>[4] = HOW) {
   const s = sink();
   const joined = await collabRooms.join(actor, WS, note, s.push, options);
   const held = collabRooms.member(actor, WS, note, joined.client_id);
@@ -140,8 +140,9 @@ async function enter(actor: Caller, note = "n", options: Parameters<typeof colla
 }
 const room = (note = "n") => collabRooms.roomOf(WS, note)!;
 type In = Awaited<ReturnType<typeof enter>>;
-const batch = (at: number, text: string, note = "n") => [{ changes: ChangeSet.of({ from: at, insert: text }, room(note).text.length).toJSON() }];
-const type = (m: In, at: number, text: string, key?: string) => collabRooms.submit(m.actor, WS, m.note, m.client_id, room(m.note).engine.version, batch(at, text, m.note), key);
+/** What the editor `clientId` sends to put `text` at `at` of the room's text. */
+const batch = (clientId: string, at: number, text: string, note = "n") => [{ changes: editOf(room(note).engine, clientId, ChangeSet.of({ from: at, insert: text }, room(note).text.length)) }];
+const type = (m: In, at: number, text: string, key?: string) => collabRooms.submit(m.actor, WS, m.note, m.client_id, room(m.note).engine.version, batch(m.client_id, at, text, m.note), key);
 const refusal = (status: number, message: string) => expect.objectContaining({ status, message });
 /** Makes `actor` over their share of the server's time for this second. */
 const spend = (actor = "ann") => collabWork.charge(actor, ROOM_LIMITS.workMsPerSecond);
@@ -150,7 +151,7 @@ describe("who may be in a note's room", () => {
   it("joining says what the person may do and hands over the text", async () => {
     const a = await enter(ann);
     expect(a).toMatchObject({ doc: "hello", version: 0, can_edit: true, participants: [{ name: "Ann", can_edit: true }] });
-    expect(a).not.toHaveProperty("engine");
+    expect(a).toMatchObject({ engine: "eg-walker", history: { base: "hello", edits: [] } });
     for (const id of ["vi", "sue", "bot"]) expect((await enter(who(id))).can_edit, id).toBe(false);
   });
 
@@ -180,7 +181,7 @@ describe("who may be in a note's room", () => {
   });
 
   it("people who join together, and after, are in one room", async () => {
-    const [a, b] = await Promise.all([collabRooms.join(ann, WS, "n", () => {}, { admit: null }), collabRooms.join(bo, WS, "n", () => {}, { admit: null })]);
+    const [a, b] = await Promise.all([collabRooms.join(ann, WS, "n", () => {}, HOW), collabRooms.join(bo, WS, "n", () => {}, HOW)]);
     expect(room().size).toBe(2);
     expect([a.client_id, b.client_id]).toEqual(room().memberIds());
     await enter(who("vi"));
@@ -193,27 +194,27 @@ describe("who may be in a note's room", () => {
     collabRooms.timing.reconnectGraceMs = 1_000_000; // these editors open no stream and must not be put out meanwhile
     for (let i = 0; i < ROOM_LIMITS.editorsPerPerson; i++) {
       if (i % 15 === 14) await tick(10_000);
-      await collabRooms.join(ann, WS, notes[Math.floor(i / 5)]!, () => {}, { admit: null });
+      await collabRooms.join(ann, WS, notes[Math.floor(i / 5)]!, () => {}, HOW);
     }
-    await expect(collabRooms.join(ann, WS, notes[6]!, () => {}, { admit: null })).rejects.toEqual(refusal(409, "room_full"));
-    await expect(collabRooms.join(bo, WS, notes[6]!, () => {}, { admit: null })).resolves.toBeDefined();
+    await expect(collabRooms.join(ann, WS, notes[6]!, () => {}, HOW)).rejects.toEqual(refusal(409, "room_full"));
+    await expect(collabRooms.join(bo, WS, notes[6]!, () => {}, HOW)).resolves.toBeDefined();
     room(notes[0]).close("gone");
-    await expect(collabRooms.join(ann, WS, notes[6]!, () => {}, { admit: null })).resolves.toBeDefined();
+    await expect(collabRooms.join(ann, WS, notes[6]!, () => {}, HOW)).resolves.toBeDefined();
   });
 
   it("a server keeps so many rooms: one more note is refused, a note that has its room is not", async () => {
     for (let i = 0; i < ROOM_LIMITS.rooms; i++) {
       world.notes.set(`r${i}`, { markdown: "" });
       world.access.set(`p${i}`, "edit");
-      await collabRooms.join(who(`p${i}`), WS, `r${i}`, () => {}, { admit: null });
+      await collabRooms.join(who(`p${i}`), WS, `r${i}`, () => {}, HOW);
     }
-    await expect(collabRooms.join(ann, WS, "n", () => {}, { admit: null })).rejects.toEqual(refusal(409, "room_full"));
-    await expect(collabRooms.join(ann, WS, "r0", () => {}, { admit: null })).resolves.toBeDefined();
+    await expect(collabRooms.join(ann, WS, "n", () => {}, HOW)).rejects.toEqual(refusal(409, "room_full"));
+    await expect(collabRooms.join(ann, WS, "r0", () => {}, HOW)).resolves.toBeDefined();
   });
 
   it("rooms still being opened count towards how many a server keeps", async () => {
     for (let i = 0; i <= ROOM_LIMITS.rooms; i++) { world.notes.set(`r${i}`, { markdown: "" }); world.access.set(`p${i}`, "edit"); }
-    const all = await Promise.allSettled(Array.from({ length: ROOM_LIMITS.rooms + 1 }, (_, i) => collabRooms.join(who(`p${i}`), WS, `r${i}`, () => {}, { admit: null })));
+    const all = await Promise.allSettled(Array.from({ length: ROOM_LIMITS.rooms + 1 }, (_, i) => collabRooms.join(who(`p${i}`), WS, `r${i}`, () => {}, HOW)));
     expect(all.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason)).toEqual([refusal(409, "room_full")]);
   });
 
@@ -223,19 +224,19 @@ describe("who may be in a note's room", () => {
   });
 
   it("a room with no seat left answers that it is full", async () => {
-    for (let i = 0; i < ROOM_LIMITS.members; i++) { world.access.set(`p${i}`, "edit"); await collabRooms.join(who(`p${i}`), WS, "n", () => {}, { admit: null }); }
-    await expect(collabRooms.join(ann, WS, "n", () => {}, { admit: null })).rejects.toEqual(refusal(409, "room_full"));
+    for (let i = 0; i < ROOM_LIMITS.members; i++) { world.access.set(`p${i}`, "edit"); await collabRooms.join(who(`p${i}`), WS, "n", () => {}, HOW); }
+    await expect(collabRooms.join(ann, WS, "n", () => {}, HOW)).rejects.toEqual(refusal(409, "room_full"));
   });
 
   it("joining is counted by the ten seconds", async () => {
     for (let i = 0; i < ROOM_LIMITS.joinsPerTenSeconds; i++) {
-      const j = await collabRooms.join(ann, WS, "n", () => {}, { admit: null });
+      const j = await collabRooms.join(ann, WS, "n", () => {}, HOW);
       collabRooms.leave(WS, "n", j.client_id);
     }
     await tick(9_999);
-    await expect(collabRooms.join(ann, WS, "n", () => {}, { admit: null })).rejects.toEqual(refusal(409, "room_full"));
+    await expect(collabRooms.join(ann, WS, "n", () => {}, HOW)).rejects.toEqual(refusal(409, "room_full"));
     await tick(1);
-    await expect(collabRooms.join(ann, WS, "n", () => {}, { admit: null })).resolves.toBeDefined();
+    await expect(collabRooms.join(ann, WS, "n", () => {}, HOW)).resolves.toBeDefined();
   });
 
   it("someone whose share of the second is spent does not get in, also when it ran out while the note was being read", async () => {
@@ -255,29 +256,27 @@ describe("who may be in a note's room", () => {
     await expect(enter(ann)).rejects.toEqual(refusal(409, "room_closed"));
   });
 
-  it("an experimental-engine room lets in only pages that say they follow it", async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", "eg-walker");
-    try {
-      await expect(enter(ann)).rejects.toEqual(refusal(409, "collab_engine"));
-      const a = await enter(ann, "n", { follows: ["eg-walker"], admit: null });
-      expect(a).toMatchObject({ engine: "eg-walker", history: { base: "hello", edits: [] } });
-    } finally { vi.unstubAllEnvs(); }
+  it("a room lets in only pages that say they follow its engine", async () => {
+    await expect(enter(ann, "n", { admit: null })).rejects.toEqual(refusal(409, "collab_engine"));
+    await expect(enter(ann, "n", { follows: ["ot"], admit: null })).rejects.toEqual(refusal(409, "collab_engine"));
+    const a = await enter(ann);
+    expect(a).toMatchObject({ engine: "eg-walker", history: { base: "hello", edits: [] } });
   });
 
   it("an editor the last check refuses is out again, and the join fails with that reason", async () => {
     const no = new StatusError(409, "turn_code");
     const s = sink();
-    await expect(collabRooms.join(ann, WS, "n", s.push, { admit: async () => { throw no; } })).rejects.toBe(no);
+    await expect(collabRooms.join(ann, WS, "n", s.push, { follows: FOLLOWS, admit: async () => { throw no; } })).rejects.toBe(no);
     expect(room().size).toBe(0);
     expect(s.of("closed")).toEqual([{ kind: "closed", reason: "removed" }]);
     let admitted = 0;
-    await enter(ann, "n", { admit: async () => { admitted++; } });
+    await enter(ann, "n", { follows: FOLLOWS, admit: async () => { admitted++; } });
     expect([admitted, room().size]).toEqual([1, 1]);
   });
 
   it("a room that ends, or an editor put out, while the last check waits is not handed to the page", async () => {
     // (the join itself: going on to open a stream would be refused anyway)
-    const join = (admit: () => Promise<void>) => collabRooms.join(ann, WS, "n", () => {}, { admit });
+    const join = (admit: () => Promise<void>) => collabRooms.join(ann, WS, "n", () => {}, { follows: FOLLOWS, admit });
     await expect(join(async () => { room().close("gone"); })).rejects.toEqual(refusal(409, "room_closed"));
     await expect(join(async () => { room().remove(room().memberIds()[0]!); })).rejects.toEqual(refusal(409, "room_closed"));
   });
@@ -314,7 +313,7 @@ describe("a client id is its opener's", () => {
 
 describe("leaving, streams and the grace periods", () => {
   it("an editor who never opens a stream is out after the grace period", async () => {
-    await collabRooms.join(ann, WS, "n", () => {}, { admit: null });
+    await collabRooms.join(ann, WS, "n", () => {}, HOW);
     await tick(DEFAULTS.reconnectGraceMs - 1);
     expect(room().size).toBe(1);
     await tick(1);
@@ -570,8 +569,8 @@ describe("typing", () => {
 
   it("nobody can put another person out by naming their editor in a refused request", async () => {
     const a = await enter(ann);
-    await expect(collabRooms.submit(who("sue"), WS, "n", a.client_id, 0, batch(0, "x"), undefined)).rejects.toEqual(refusal(403, "read_only"));
-    await expect(collabRooms.submit(bo, WS, "n", a.client_id, 0, batch(0, "x"), undefined)).rejects.toEqual(refusal(403, "forbidden"));
+    await expect(collabRooms.submit(who("sue"), WS, "n", a.client_id, 0, batch(a.client_id, 0, "x"), undefined)).rejects.toEqual(refusal(403, "read_only"));
+    await expect(collabRooms.submit(bo, WS, "n", a.client_id, 0, batch(a.client_id, 0, "x"), undefined)).rejects.toEqual(refusal(403, "forbidden"));
     expect(room().size).toBe(1);
     await expect(collabRooms.submit(who("sue"), WS, "m", a.client_id, 0, [], undefined)).rejects.toEqual(refusal(403, "read_only"));
     // and naming it again and again does not use up what its owner may send
@@ -649,9 +648,9 @@ describe("typing", () => {
     };
     await expect(send(9, [5])).rejects.toEqual(refusal(409, "collab_behind"));
     await expect(send(0, "nonsense")).rejects.toEqual(refusal(422, "collab_bad_changes"));
-    await expect(send(0, ChangeSet.of({ from: 5, insert: "x".repeat(2_000_001) }, 5).toJSON())).rejects.toEqual(refusal(422, "collab_too_large"));
+    await expect(send(0, { id: `${a.client_id}:1`, parents: [], ops: [[5, 0, "x".repeat(2_000_001)]] })).rejects.toEqual(refusal(422, "collab_too_large"));
     for (let i = 0; i <= ROOM_LIMITS.keptUpdates; i++) room().engine.external(ChangeSet.empty(5));
-    await expect(send(0, ChangeSet.empty(5).toJSON())).rejects.toEqual(refusal(409, "collab_behind"));
+    await expect(send(0, { id: `${a.client_id}:1`, parents: [], ops: [[0, 0, "y"]] })).rejects.toEqual(refusal(409, "collab_behind"));
   });
 
   it("is stored as that person's own save: their base, the exact changes, and the device when a device typed it", async () => {
@@ -944,12 +943,12 @@ describe("carets", () => {
 
 describe("an editor that has left asks what the note holds", () => {
   const give = (actor: Caller, clientId: string, at: number, text: string) =>
-    collabRooms.handBack(actor, WS, "n", clientId, room().engine.version, batch(at, text));
+    collabRooms.handBack(actor, WS, "n", clientId, room().engine.version, batch(clientId, at, text));
 
   it("hands back what it had and is told it is stored; only its own, only if it may still type", async () => {
     const a = await enter(ann);
     collabRooms.leave(WS, "n", a.client_id);
-    const changes = batch(5, "!");
+    const changes = batch(a.client_id, 5, "!");
     await expect(collabRooms.handBack(bo, WS, "n", a.client_id, 0, changes)).rejects.toEqual(refusal(403, "forbidden"));
     await expect(collabRooms.handBack({ ...ann, peerNode: "d1" }, WS, "n", a.client_id, 0, changes)).rejects.toEqual(refusal(403, "forbidden"));
     await expect(collabRooms.handBack(who("vi"), WS, "n", a.client_id, 0, changes)).rejects.toEqual(refusal(403, "read_only"));
@@ -969,7 +968,7 @@ describe("an editor that has left asks what the note holds", () => {
     for (let i = 0; i < 20; i++) {
       world.notes.set(`x${i}`, { markdown: "" });
       world.access.set(`p${i}`, "edit");
-      await collabRooms.join(who(`p${i}`), WS, `x${i}`, () => {}, { admit: null });
+      await collabRooms.join(who(`p${i}`), WS, `x${i}`, () => {}, HOW);
       room(`x${i}`).close("idle");
       if (i === 18) expect(await collabRooms.handBack(ann, WS, "n", a.client_id, 0, [])).toEqual({ stored: true });
     }
@@ -986,7 +985,7 @@ describe("an editor that has left asks what the note holds", () => {
     for (let i = 0; i < 20; i++) {
       world.notes.set(`g${i}`, { markdown: "" });
       world.access.set(`p${i}`, "edit");
-      await collabRooms.join(who(`p${i}`), WS, `g${i}`, () => {}, { admit: null });
+      await collabRooms.join(who(`p${i}`), WS, `g${i}`, () => {}, HOW);
       room(`g${i}`).close("gone");
     }
     expect(await collabRooms.handBack(ann, WS, "n", a.client_id, 0, [])).toEqual({ stored: true });
@@ -1017,7 +1016,7 @@ describe("an editor that has left asks what the note holds", () => {
 
   it("sealing takes its place at once and says what the note holds", async () => {
     const a = await enter(ann);
-    await collabRooms.join(ann, WS, "n", () => {}, { admit: null });
+    await collabRooms.join(ann, WS, "n", () => {}, HOW);
     const waiting = room().memberIds()[1]!; // (no stream: its leave is pending)
     await type(a, 5, "!");
     expect(await collabRooms.seal(ann, WS, "n", waiting)).toEqual({ sealed: true, markdown: "hello!" });
@@ -1057,8 +1056,8 @@ describe("stopping the server", () => {
     expect(once.mock.calls.filter(([e]) => e === "SIGTERM")).toHaveLength(1);
     fresh.timing.flush = { idleFlushMs: 600_000, maxFlushMs: 600_000 };
     const s = sink();
-    const j = await fresh.join(ann, WS, "n", s.push, { admit: null });
-    await fresh.submit(ann, WS, "n", j.client_id, 0, [{ changes: [5, [0, "!"]] }], undefined);
+    const j = await fresh.join(ann, WS, "n", s.push, HOW);
+    await fresh.submit(ann, WS, "n", j.client_id, 0, [{ changes: { id: `${j.client_id}:1`, parents: [], ops: [[5, 0, "!"]] } }], undefined);
     if (hangs) vi.spyOn(fresh.roomOf(WS, "n")!, "flush").mockImplementation(() => new Promise(() => {}));
     stop();
     await tick(4_999);
@@ -1075,8 +1074,8 @@ describe("stopping the server", () => {
     const { closeDatabase } = await import("../../dbClose.js");
     fresh.timing.flush = { idleFlushMs: 600_000, maxFlushMs: 600_000 };
     const s = sink();
-    const j = await fresh.join(ann, WS, "n", s.push, { admit: null });
-    await fresh.submit(ann, WS, "n", j.client_id, 0, [{ changes: [[0, "1"], 5] }], undefined);
+    const j = await fresh.join(ann, WS, "n", s.push, HOW);
+    await fresh.submit(ann, WS, "n", j.client_id, 0, [{ changes: { id: `${j.client_id}:1`, parents: [], ops: [[0, 0, "1"]] } }], undefined);
     vi.useRealTimers();
     await closeDatabase(async () => {});
     expect(world.notes.get("n")!.markdown).toBe("1hello");

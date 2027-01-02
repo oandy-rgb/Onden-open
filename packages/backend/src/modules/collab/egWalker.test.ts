@@ -1,4 +1,4 @@
-// Engine B (Eg-walker): every copy holds the same text, it is the text the replay engine (services/bodyReplay) computes from the same edits, and a
+// Eg-walker: every copy holds the same text, it is the text the replay engine (services/bodyReplay) computes from the same edits, and a
 // client that sends something broken or expensive is refused with nothing placed.
 
 import { describe, expect, it, vi } from "vitest";
@@ -87,7 +87,7 @@ function session(seed: number, writers: number, steps: number): { base: string; 
   return { base, log: room.log, texts: [room.text, ...people.map((p) => p.text)] };
 }
 
-describe("engine B: random concurrent histories", () => {
+describe("Eg-walker: random concurrent histories", () => {
   it("the room, every writer and the replay engine end with the same text", () => {
     for (let i = 0; i < Number(process.env.SEEDS ?? 100); i++) {
       const { base, log, texts } = session(PROPS_SEED + i, 2 + (i % 3), 250);
@@ -105,7 +105,7 @@ describe("engine B: random concurrent histories", () => {
 const edit = (id: string, parents: string[], ...ops: EditOp[]): LiveEdit => ({ id, parents, ops });
 
 // A refused batch is taken back step by step, not replayed away, so what it leaves behind must be nothing at all.
-describe("engine B: a refused batch leaves no trace", () => {
+describe("Eg-walker: a refused batch leaves no trace", () => {
   it("a copy that refused batches of every kind, half way through, goes on exactly like one that never saw them", () => {
     let undone = 0;
     for (let i = 0; i < Number(process.env.SEEDS ?? 40); i++) {
@@ -135,7 +135,7 @@ describe("engine B: a refused batch leaves no trace", () => {
   }, 120_000);
 
   it("a writer whose edit was on its way while others' landed is not turned away for the heads they left", () => {
-    const e = createRoomEngine("eg-walker", "x\n", { maxLength: 100_000 });
+    const e = createRoomEngine("x\n", { maxLength: 100_000 });
     expect(e.receive(0, "c1", [edit("c1:1", [], [0, 0, "a"])]).ok).toBe(true);
     const others = Array.from({ length: REPLICA_LIMITS.heads }, (_, i) => edit(`c2:${i + 1}`, ["c1:1"], [0, 0, "b"]));
     expect(e.receive(e.version, "c2", others).ok).toBe(true);
@@ -150,8 +150,8 @@ describe("engine B: a refused batch leaves no trace", () => {
   });
 });
 
-describe("engine B: a client that sends something it should not", () => {
-  const room = (text = "a😀b") => createRoomEngine("eg-walker", text, { maxLength: 100_000 });
+describe("Eg-walker: a client that sends something it should not", () => {
+  const room = (text = "a😀b") => createRoomEngine(text, { maxLength: 100_000 });
 
   it.each([
     ["not a list of edits", ["nonsense"]],
@@ -192,7 +192,7 @@ describe("engine B: a client that sends something it should not", () => {
   });
 
   it("too many entries or parents, and a text past the limit, are refused", () => {
-    const e = createRoomEngine("eg-walker", "", { maxLength: 10 });
+    const e = createRoomEngine("", { maxLength: 10 });
     const many: EditOp[] = Array.from({ length: ROOM_LIMITS.batchSections + 1 }, () => [0, 0, "x"]);
     expect(e.receive(0, "c1", [edit("c1:1", [], ...many)])).toMatchObject({ ok: false, reason: "too_large" });
     expect(e.receive(0, "c1", [edit("c1:1", Array.from({ length: 65 }, (_, i) => `z:${i}`), [0, 0, "x"])])).toMatchObject({ ok: false, reason: "bad_changes" });
@@ -217,11 +217,11 @@ function countRunsLookedAt(): { reads: number; restore: () => void } {
 
 // A request of about 49 KiB once held the server for seconds: thousands of inserts at the start, sent as made on the base, by a writer who sorts
 // after others' concurrent ones. Each insert walked all of theirs, one at a time and at no charge, to find the first that existed for its writer.
-describe("engine B: inserting in front of much text the writer had not seen", () => {
+describe("Eg-walker: inserting in front of much text the writer had not seen", () => {
   it("looks at a few hundred runs for each insert, and a newcomer's replay stays within the window's budget", () => {
     const counted = countRunsLookedAt();
     try {
-      const e = createRoomEngine("eg-walker", "", { maxLength: 10_000_000 });
+      const e = createRoomEngine("", { maxLength: 10_000_000 });
       const ops: EditOp[] = Array.from({ length: ROOM_LIMITS.batchSections - 1 }, () => [0, 0, "a"]);
       let taken = 0;
       const refused: string[] = [];
@@ -246,9 +246,9 @@ describe("engine B: inserting in front of much text the writer had not seen", ()
 });
 
 // A batch may repeat edits the room holds (a resend). Holding the number is not holding the edit: other words under it would be answered "taken".
-describe("engine B: a number the room holds", () => {
+describe("Eg-walker: a number the room holds", () => {
   const room = () => {
-    const e = createRoomEngine("eg-walker", "ab", { maxLength: 100_000 });
+    const e = createRoomEngine("ab", { maxLength: 100_000 });
     expect(e.receive(0, "c1", [edit("c1:1", [], [0, 0, "x"])]).ok).toBe(true);
     return e;
   };

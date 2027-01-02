@@ -1,3 +1,3 @@
 import { tabsAtRandom } from "./helpers/collabTabsRandom";
 
-tabsAtRandom("eg-walker");
+tabsAtRandom(true);

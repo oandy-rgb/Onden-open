@@ -1,5 +1,5 @@
 // A save that carries `typing` (services/typingDelivery.ts): the edits a page recorded while no live-editing room was taking them are saved once,
-// however often and however late they are delivered, or not at all. Through the real room (engine B), the real save and PostgreSQL.
+// however often and however late they are delivered, or not at all. Through the real room (Eg-walker), the real save and PostgreSQL.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
@@ -51,7 +51,6 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
   const { join, submit, roomOf, closeAll, listen, stopListening, handBack } = collabRooms;
   let ws = "";
   let ann: ActorCtx, bo: ActorCtx;
-  const savedEngine = process.env.ONDEN_COLLAB_ENGINE;
   const closeGrace = collabRooms.timing.closeGraceMs;
 
   const bodyOf = async (id: string) => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown;
@@ -69,7 +68,7 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
   const refused = async (promise: Promise<unknown>) => promise.then(() => "saved", (e: { message?: string }) => e.message);
 
   const enter = (who: ActorCtx, id: string) => join(who, ws, id, () => {}, { follows: ["eg-walker"], admit: null });
-  /** An engine-B editor in the note's room: what it was given at join, and what it has typed since. */
+  /** An editor in the note's room: what it was given at join, and what it has typed since. */
   async function page(who: ActorCtx, id: string) {
     const joined = await enter(who, id);
     const history = joined.history as ReplicaSnapshot;
@@ -105,7 +104,6 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
   }
 
   beforeAll(async () => {
-    process.env.ONDEN_COLLAB_ENGINE = "eg-walker";
     // Its own workspace: afterAll takes its accounts away, and other files sign in with the default one's.
     ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Typing delivery', $1) RETURNING id::text`, [randomUUID()])).rows[0]!.id;
     workspaceSwitch.ws = ws;
@@ -119,7 +117,6 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
     stopListening();
     closeAll();
     await awaitAllDispatchers();
-    if (savedEngine === undefined) delete process.env.ONDEN_COLLAB_ENGINE; else process.env.ONDEN_COLLAB_ENGINE = savedEngine;
     await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [ws]);
     await deleteWorkspaceActors(ws);
   });

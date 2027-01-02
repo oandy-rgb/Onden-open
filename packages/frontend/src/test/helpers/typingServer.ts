@@ -13,12 +13,12 @@ export const lastOf = (edits: LiveEdit[], writer: string) => edits.filter((e) =>
 export function judgeDelivery(
   marks: TypingMarks,
   markdown: string,
-  { writer, record, after }: { writer: string; record: Parameters<typeof Replica.render>[0]; after: string[] },
+  { writer, record, after, carry, room }: { writer: string; record: Parameters<typeof Replica.render>[0]; after: string[]; carry?: boolean; room?: unknown },
   holds: (base: string) => boolean,
 ): TypingRefusal | { base: string; incoming: string; last: number; commit(): void } {
   const last = lastOf(record.edits, writer);
   for (const w of new Set([writer, ...after, ...record.edits.map(writerOf)])) {
-    if ((marks.get(w)?.n ?? 0) > lastOf(record.edits, w)) return { kind: "typing_unusable" };
+    if ((marks.get(w)?.n ?? 0) > lastOf(record.edits, w) && !(w === writer && carry && room && !lastOf(record.edits, w))) return { kind: "typing_unusable" };
   }
   const own = marks.get(writer);
   if (own?.followed && last > own.n) return { kind: "typing_unusable" };
@@ -27,13 +27,16 @@ export function judgeDelivery(
   if (!holds(record.base)) return { kind: "typing_unusable" };
   // (an outside save's edit, which a room named for its text: taken)
   const covered = (e: LiveEdit) => writerOf(e).startsWith("stored-") || Number(e.id.slice(e.id.lastIndexOf(":") + 1)) <= (marks.get(writerOf(e))?.n ?? 0);
-  const read = Replica.render(record, covered, (e) => writerOf(e) === writer);
+  const read = Replica.render(record, covered, carry ? () => true : (e) => writerOf(e) === writer);
   if (!read.ok || read.screen !== markdown || read.touchesUncovered) return { kind: "typing_unusable" };
   return {
     base: read.base, incoming: read.incoming, last,
     commit() {
       marks.set(writer, { ...own, n: last });
       for (const w of after) marks.set(w, { n: marks.get(w)!.n, followed: true });
+      for (const w of carry ? new Set(record.edits.map(writerOf)) : []) {
+        if (w !== writer && !after.includes(w) && lastOf(record.edits, w) > (marks.get(w)?.n ?? 0)) marks.set(w, { ...marks.get(w), n: lastOf(record.edits, w) });
+      }
     },
   };
 }

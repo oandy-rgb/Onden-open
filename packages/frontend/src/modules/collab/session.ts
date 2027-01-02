@@ -124,6 +124,8 @@ export class CollabSession {
   /** While live: those waiting for this person's own words (settle), asked again whenever the status is. */
   private ownWaiters = new Set<() => void>();
   private leftAtStop: RoomLeft | null = null;
+  /** The room ended because someone's words may not be saved: nobody writes another person's words for them. */
+  private refusedSave = false;
   /** How many times this person has changed the text here. */
   private ownEdits = 0;
   /** Handoff: wakes the wait for the room to store the last words. */
@@ -161,8 +163,10 @@ export class CollabSession {
     this.synced = Text.of(joined.doc.split("\n"));
     // (not for a page with its own copy of the note: what may be written into that copy is roomLeave.ts's to say)
     // (no `start`: a server from before it told one)
-    if (joined.typing?.start && !this.ownCopy && engine.typingWindow) {
-      this.typing = { window: engine.typingWindow({ start: joined.typing.start, doc: joined.doc, version: joined.version }), epoch: joined.typing.epoch, born: joined.typing.born };
+    const typing = joined.typing ?? joined.typing_unstored;
+    if (typing?.start && !this.ownCopy && engine.typingWindow) {
+      // (only `typing` says the note holds `doc`)
+      this.typing = { window: engine.typingWindow({ start: typing.start, ...(joined.typing ? { stored: { text: joined.doc, version: joined.version } } : {}) }), epoch: typing.epoch, born: typing.born };
     }
     for (const p of joined.participants) this.participants.set(p.client_id, p);
     this.phase = "live";
@@ -322,6 +326,7 @@ export class CollabSession {
         this.refreshStatus();
         return;
       case "closed":
+        this.refusedSave = frame.reason === "save_refused";
         this.end(frame.reason === "removed" || frame.reason === "save_refused" || frame.reason === "gone" ? frame.reason : "behind");
         return;
     }
@@ -495,8 +500,13 @@ export class CollabSession {
     return { typing: { epoch, ...snapshot, born: days } };
   }
 
+  /** `leftover`, and the words the join brought that the note was never said to hold: this page shows them too. */
+  private atEnd(): RoomLeft | null {
+    return this.leftover() ?? (this.typing && !this.noteHolds(this.engine.confirmedVersion(this.view!.state)) ? this.record() : null);
+  }
+
   private release(stored: boolean, left: RoomLeft | null = null): void {
-    this.hold?.release({ stored, left, base: this.ownBase() });
+    this.hold?.release({ stored, left, base: this.ownBase(), ...(left?.typing && !this.refusedSave ? { carry: true } : {}) });
     for (const wake of this.storedWaiters.splice(0)) wake(stored);
   }
 
@@ -561,7 +571,7 @@ export class CollabSession {
   private end(reason: Exclude<EndReason, "left">): void {
     if (this.phase === "over") return;
     // (read while the editor still has the room's state)
-    const left = this.phase === "live" ? this.leftover() : this.leftAtStop;
+    const left = this.phase === "live" ? this.atEnd() : this.leftAtStop;
     this.phase = "over";
     this.quiet();
     this.closeStream?.();
@@ -610,6 +620,7 @@ export class CollabSession {
     if (frame.kind === "saved") {
       this.acknowledgeSave(frame);
     } else if (frame.kind === "closed") {
+      this.refusedSave = frame.reason === "save_refused";
       this.finishHandoff(false);
       return;
     }

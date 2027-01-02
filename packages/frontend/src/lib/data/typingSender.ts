@@ -106,13 +106,14 @@ async function keep(noteId: string, lost: { writer: string; base: string; text: 
   for (const { writer, body } of cards) await dropEarlierCards(writer, body);
 }
 
-/** Gives the person everything `send` carried and what was built on it. False: the record changed meanwhile, ask again. */
-async function giveUp(noteId: string, { session, show }: OpenEditor, send: TypingSend, refusal: Refusal, reason: string): Promise<boolean> {
+/** Gives the person everything `send` carried and what was built on it. False: the record changed meanwhile, ask again. "nothing": it
+ *  had no words of theirs, and the note is shown as it is. */
+async function giveUp(noteId: string, { session, show }: OpenEditor, send: TypingSend, refusal: Refusal, reason: string): Promise<false | "kept" | "nothing"> {
   const answer = await session.refused(send, refusal);
   if (!answer) return false;
   // (where nothing was refused, the server may not be answering: the words are kept against their own base)
   const current = refusal.error === undefined ? send.typing.record.base : await textNow(noteId, send.typing.record.base);
-  await keep(noteId, answer.lost, current, { reason, shared: send.shared, refusal: refusal.error });
+  if (answer.lost.length) await keep(noteId, answer.lost, current, { reason, shared: send.shared, refusal: refusal.error });
   const shown = answer.discard(current);
   if (shown === false) return false;
   if (shown !== null) show(shown);
@@ -120,7 +121,7 @@ async function giveUp(noteId: string, { session, show }: OpenEditor, send: Typin
   if (refusal.error !== undefined && !editors.get(noteId)?.size) {
     setData((data) => withNoteText(data, noteId, current));
   }
-  return true;
+  return answer.lost.length ? "kept" : "nothing";
 }
 
 async function patch(noteId: string, send: TypingSend): Promise<Answer> {
@@ -172,7 +173,8 @@ async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promi
       try { refusal = refusalOf(error); }
       catch (retryable) { editor.told?.("queued"); throw retryable; }
       // (false: the record changed, or an earlier one is still to be sent: nothing is refused yet)
-      if (await giveUp(noteId, editor, send, refusal, writeFailureMessage(error))) editor.told?.("rejected");
+      const gave = await giveUp(noteId, editor, send, refusal, writeFailureMessage(error));
+      if (gave) editor.told?.(gave === "kept" ? "rejected" : "saved");
       continue;
     }
     taken = true;

@@ -1,5 +1,6 @@
-// The note walk the block-identity passes share (blockIdMigration.ts, blockLinkRewrite.ts): the live notes a pass
-// looks at, in a stable order, each handled on its own so one failure leaves the rest to go on.
+// What the passes that rewrite old notes share (blockIdMigration.ts, blockLinkRewrite.ts, functionWordRewrite.ts): the
+// walk over the live notes a pass looks at, in a stable order, each handled on its own so one failure leaves the rest to
+// go on; and what must move with a note a pass rewrites.
 
 import { randomUUID } from "node:crypto";
 import type { RawBuilder } from "kysely";
@@ -32,3 +33,10 @@ export async function walkNotes(
     }
   }
 }
+
+/** What must move with a note a pass rewrites, in the same transaction: asked before the write, and the answer (if
+ *  any) run after it. The importer registers one (its "as imported" baseline); the core does not depend on it. */
+type RewriteFollower = (workspaceId: string, noteId: string) => Promise<(() => Promise<void>) | null>;
+let follower: RewriteFollower | null = null;
+export function followSystemRewrites(next: RewriteFollower): void { follower = next; }
+export const beforeSystemRewrite: RewriteFollower = async (workspaceId, noteId) => (await follower?.(workspaceId, noteId)) ?? null;

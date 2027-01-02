@@ -52,10 +52,10 @@ function take(replica: Replica, edit: LiveEdit): EditOp[] {
   return result.ops[0]!;
 }
 
-/** The editor's record of typing starts where the room says: a stored text and the edits since (`start`), `doc` being the stored text
- *  after the last of them. */
-const typingWindow = ({ start, doc, version }: { start: unknown; doc: string; version: number }): TypingWindow =>
-  new StoredWindow(start as ReplicaSnapshot, { version, text: doc });
+/** The editor's record of typing starts where the room says: a stored text and the edits since (`start`). `stored`: the text after the
+ *  last of them, where the note holds that one too. */
+const typingWindow = ({ start, stored }: { start: unknown; stored?: { text: string; version: number } }): TypingWindow =>
+  new StoredWindow(start as ReplicaSnapshot, stored);
 
 export const collabEngineB: CollabClientEngine = {
   typingWindow,

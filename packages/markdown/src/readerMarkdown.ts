@@ -1,5 +1,6 @@
-// A note's markdown without what its writer hides from readers: HTML comments
-// and the standalone `key:: value` attribute lines (attributeLines.ts). The one
+// A note's markdown without what its writer hides from readers: the property
+// block at its top (but for the two keys the site itself reads, SITE_KEYS), HTML
+// comments and the standalone `key:: value` attribute lines (attributeLines.ts). The one
 // rule for every place a note's words leave it: the published site's text (and
 // so its pages, feed, description and search index), the HTML export and every
 // one-line summary (summary.ts). The stored note is never changed.
@@ -13,7 +14,8 @@
 import { visit } from "unist-util-visit";
 import { standaloneAttributeLines } from "./attributeLines.js";
 import { BLOCK_ID_PATTERN } from "./blockId.js";
-import { frontmatterLength } from "./frontmatter.js";
+import { firstImage } from "./firstImage.js";
+import { entryFor, entryValue, frontmatterLength, readFrontmatter, writeFrontmatter, type FrontmatterValue } from "./frontmatter.js";
 import { parseExportTree } from "./gfmTree.js";
 import { parseInkRegion } from "./inkRegion.js";
 import { scanWikilinks, splitWikilink, wikilinkTarget } from "./text.js";
@@ -27,16 +29,45 @@ type ReaderMarkdown = {
   offsetOf: (offset: number) => number;
 };
 
-/** readerMarkdown, for a caller that holds offsets into the text (a published page's part anchors). */
-export function readerView(source: string): ReaderMarkdown {
-  const comments = commentSpans(source);
-  const uncommented = leadIfNewFrontmatter(source, cut(source, comments));
-  const lines = attributeLineSpans(uncommented.text);
-  const shown = leadIfNewFrontmatter(source, cut(uncommented.text, lines));
+/** readerMarkdown, for a caller that holds offsets into the text (a published page's part anchors).
+ *  Comments are cut first, from the text as stored (the property block included); the block is then cut down
+ *  from what is left, and attribute lines last. offsetOf goes through the same steps in the same order. */
+export function readerView(stored: string): ReaderMarkdown {
+  const comments = commentSpans(stored);
+  const uncommented = leadIfNewFrontmatter(stored, cut(stored, comments));
+  const block = publicBlock(uncommented.text);
+  const lines = attributeLineSpans(block.markdown);
+  const shown = leadIfNewFrontmatter(block.markdown, cut(block.markdown, lines));
   return {
     markdown: shown.text,
-    offsetOf: (offset) => shown.lead + offsetAfter(lines, uncommented.lead + offsetAfter(comments, offset)),
+    offsetOf: (offset) => shown.lead + offsetAfter(lines, block.offsetOf(uncommented.lead + offsetAfter(comments, offset))),
   };
+}
+
+/** The property block is the writer's filing, not the note's words. The site's own two settings stay, in a block
+ *  holding nothing else: the summary (summary.ts), and `cover` only when its value holds an image the way the site
+ *  finds a page's picture (firstImage); any other cover value is shown nowhere, so it is not sent. */
+const SITE_KEYS = new Set(["description", "cover"]);
+
+function siteValue(key: string, value: FrontmatterValue | undefined): FrontmatterValue | undefined {
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return undefined;
+  if (key === "cover" && firstImage(Array.isArray(value) ? value.join("\n") : value) === undefined) return undefined;
+  return value;
+}
+
+/** `markdown` with its property block cut down to SITE_KEYS. A second cut changes nothing. */
+function publicBlock(markdown: string): ReaderMarkdown {
+  const front = readFrontmatter(markdown);
+  if (!front) return { markdown, offsetOf: (offset) => offset };
+  const kept = front.entries.flatMap((entry) => {
+    const key = entry.key?.toLowerCase();
+    const value = key && SITE_KEYS.has(key) ? siteValue(key, entryValue(entry)) : undefined;
+    return value === undefined ? [] : [entryFor(entry.key!, value)];
+  });
+  // With nothing kept, a body that itself opens like a block gets a blank first line: it is words, and stays.
+  const head = writeFrontmatter(kept) || (readFrontmatter(front.body) ? "\n" : "");
+  const was = markdown.length - front.body.length;
+  return { markdown: head + front.body, offsetOf: (offset) => head.length + Math.max(0, offset - was) };
 }
 
 /** `cut` with a blank first line (`lead`: 1) when cutting made its start a

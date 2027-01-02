@@ -187,6 +187,11 @@ export function quickTaskFromReading(parsed: ParsedTask, note: QuickTaskFields["
   };
 }
 
+/** A task with the words as its title and nothing scheduled: for a line that could not be read whole. */
+export function unscheduledTask(title: string): QuickTaskFields {
+  return { title, when_date: null, time: null, until: null, evening: false, someday: false, deadline: null, recur: null, recur_mode: "fixed", remind_at: null, note: null };
+}
+
 /** The fields of a task made in a timeline slot: the reading, placed at `slotWithReading`'s day and time. */
 export function quickTaskInSlot(parsed: ParsedTask, slot: SlotStart, note: QuickTaskFields["note"] = null): QuickTaskFields {
   const placed = slotWithReading(parsed, slot);

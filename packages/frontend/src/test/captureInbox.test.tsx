@@ -112,6 +112,17 @@ describe("the inbox page", () => {
     await waitFor(() => expect(writes()).toContain(`DELETE /api/nodes/new/tags/${INBOX_TAG_ID}`));
   });
 
+  it("does not schedule a line it cannot read whole: the task has the words and no date", async () => {
+    const words = "每週一三五下午3點健身";
+    await load([captured("new", words, "2026-10-29T09:00:00Z")]);
+    render(<InboxScreen {...screenProps} />);
+    await userEvent.click(screen.getByRole("button", { name: `Make “${words}” a task` }));
+    await waitFor(() => expect(writes()).toContain("POST /api/nodes/new/tasks"));
+    const body = JSON.parse(sendOrQueue.mock.calls.find(([, p]) => p === "/api/nodes/new/tasks")![2] as string) as Record<string, unknown>;
+    expect(body.title).toBe(words);
+    for (const key of ["when_date", "time", "recur", "deadline"]) expect(body[key] ?? null).toBeNull();
+  });
+
   it("keeps the whole line as the title, and the time, repeat, deadline and reminder the words give", async () => {
     const words = "每週五下午3點到4點交週報 下週一前 提醒我";
     await load([captured("new", words, "2026-10-29T09:00:00Z")]);

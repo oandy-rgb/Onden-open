@@ -185,6 +185,16 @@ export class InkInputPolicy {
     return fingerDraws(this.handTool, this.stylusOnly);
   }
 
+  /** A policy with the same settings and nothing in flight (lib/gateStrokes judges held pointers with it). */
+  fresh(): InkInputPolicy {
+    const copy = new InkInputPolicy({
+      handTool: this.handTool, stylusOnly: this.stylusOnly, penDraws: this.penDraws, readOnly: this.readOnly,
+      gestures: this.gestures, nativeTouch: this.nativeTouch,
+    });
+    copy.penUsedLegacy = this.penUsedLegacy;
+    return copy;
+  }
+
   /** The pointer currently drawing, if any. */
   get drawingPointer(): number | null {
     return this.mode.kind === "draw" ? this.mode.id : null;

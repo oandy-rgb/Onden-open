@@ -3,6 +3,7 @@ import { readerMarkdown, readerView, withoutHtmlComments } from "./readerMarkdow
 import { stripFrontmatter } from "./frontmatter.js";
 import { noteSummary } from "./summary.js";
 import { bestRatio, timed, CEILING_MS, FAST_MS, MAX_RATIO } from "./linearTiming.testing.js";
+import { seedFrom } from "../../../scripts/lib/testSeed.mjs";
 
 const hidden: Record<string, string> = {
   "inline comment": "a <!-- SECRET --> b",
@@ -79,8 +80,9 @@ describe("readerMarkdown", () => {
       expect(view.markdown.slice(view.offsetOf(source.indexOf("FIRST")))).toMatch(/^FIRST/);
     });
   }
-  it("keeps real frontmatter as it was", () => {
-    expect(readerMarkdown("---\na: 1\n---\nk:: v\nbody")).toBe("---\na: 1\n---\nbody");
+  it("does not lead a blank line where a real property block stood", () => {
+    expect(readerMarkdown("---\ndescription: d\n---\nk:: v\nbody")).toBe("---\ndescription: d\n---\nbody");
+    expect(readerMarkdown("---\na: 1\n---\nk:: v\nbody")).toBe("body");
   });
   it("moves an offset with the text", () => {
     const source = "k:: v\na <!-- x --> target";
@@ -97,4 +99,73 @@ describe("readerMarkdown", () => {
       expect(ratio).toBeLessThan(MAX_RATIO);
     }
   }, 120_000);
+});
+
+describe("the property block", () => {
+  const source = "---\nowner-note: SECRET\ndescription: Shown\ncover: SECRET\nlist:\n  - SECRET\n---\n\nBody words.\n";
+
+  it("leaves only the site's two settings, and places still point at the same words", () => {
+    const view = readerView(source);
+    expect(view.markdown).toBe("---\ndescription: Shown\n---\n\nBody words.\n");
+    expect(view.markdown.slice(view.offsetOf(source.indexOf("Body")))).toMatch(/^Body words\./);
+    expect(readerMarkdown(view.markdown)).toBe(view.markdown);
+  });
+
+  it("keeps a second fenced block as words, however often it is read", () => {
+    const once = readerMarkdown("---\nk: SECRET\n---\n---\nkept words\n---\n");
+    expect(once).not.toContain("SECRET");
+    expect(stripFrontmatter(readerMarkdown(once))).toContain("kept words");
+  });
+});
+
+describe("the property block, other layouts", () => {
+  const cases: Record<string, string> = {
+    "layout A": "---\nstatus: draft\n<!--\ndescription: SECRET\n-->\n---\n\nBody.\n",
+    "layout B": "---\ndescription: Shown <!-- SECRET\nmore: SECRET -->\n---\n\nBody.\n",
+  };
+  for (const [name, source] of Object.entries(cases)) {
+    it(`carries the body only: ${name}`, () => {
+      const view = readerView(source);
+      expect(view.markdown).not.toContain("SECRET");
+      expect(noteSummary(source, { maxLen: 280 })).not.toContain("SECRET");
+      expect(view.markdown.slice(view.offsetOf(source.indexOf("Body")))).toMatch(/^Body\./);
+    });
+  }
+
+  // Seeded: blocks of random fields, where a comment may open on any line and close on the same or a later one
+  // inside the block. Words inside a comment were never sent before the block was cut down; they are not now.
+  it("carries the body only, over random blocks", () => {
+    let seed = seedFrom("READER_BLOCK_SEED") % 2 ** 31;
+    const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed % n; };
+    const keys = ["description", "cover", "status", "Description", "tags", "note"];
+    for (let round = 0; round < 3000; round++) {
+      const lines: string[] = [];
+      let open = false, n = 0;
+      const word = () => (open ? `HID${n++}x` : `SEEN${n++}x`);
+      for (let i = 0, count = 1 + rand(5); i < count; i++) {
+        let line = rand(4) === 0 && open ? `${word()}` : `${keys[rand(keys.length)]}: ${word()}`;
+        if (rand(3) === 0) { line += open ? " -->" : " <!--"; open = !open; line += ` ${word()}`; }
+        if (rand(4) === 0 && open) { line += ` --> ${(open = false, word())}`; }
+        lines.push(line);
+      }
+      if (open) lines.push("-->");
+      const source = `---\n${lines.join("\n")}\n---\n\nBody ${round}.\n`;
+      const view = readerView(source);
+      expect(view.markdown, source).not.toMatch(/HID\d+x/);
+      expect(readerView(view.markdown).markdown, source).toBe(view.markdown);
+      expect(view.markdown.slice(view.offsetOf(source.indexOf("Body"))), source).toMatch(/^Body \d+\./);
+    }
+  });
+});
+
+describe("the site's settings", () => {
+  it("keeps a cover only when its value holds a picture", () => {
+    expect(readerMarkdown("---\ncover: https://example.com/c.png\n---\nBody")).toBe("Body");
+    expect(readerMarkdown('---\ncover: "[[a.png]]"\n---\nBody')).toBe("Body");
+    expect(readerMarkdown('---\ncover: "![](https://example.com/c.png)"\n---\nBody')).toBe('---\ncover: "![](https://example.com/c.png)"\n---\nBody');
+  });
+  it("cuts the same the second time", () => {
+    const once = readerMarkdown("---\ndescription: []\n---\nBody");
+    expect(readerMarkdown(once)).toBe(once);
+  });
 });

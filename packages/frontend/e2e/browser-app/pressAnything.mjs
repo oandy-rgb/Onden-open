@@ -239,7 +239,15 @@ async function check(run) {
   if (wrong.length) throw new Red(wrong.some(([t, want]) => count(now.text, t) < want) ? "掉字" : "重複", wrong.map(([t, want]) => `「${t}」應有 ${want} 次，存起來的有 ${count(now.text, t)} 次`).join("；"));
   run.notes = new Set(now.ids);
   const alive = await run.page.evaluate(() => document.body.innerText.trim().length).catch(() => 0);
-  if (!alive || !(await look(run.page)).some((c) => c.open)) throw new Red("畫面空白或卡住", run.page.url());
+  const answers = async () => (await look(run.page)).some((c) => c.open);
+  // A sheet that only tells something (the graph's legend) holds no control: it is left with Escape, and then the page answers.
+  const leavesSheet = async () => {
+    if (!(await run.page.locator(".ui-sheet-backdrop").count())) return false;
+    await run.page.keyboard.press("Escape");
+    await run.page.waitForTimeout(400);
+    return answers();
+  };
+  if (!alive || !((await answers()) || (await leavesSheet()))) throw new Red("畫面空白或卡住", run.page.url());
   if (run.errors.length) throw new Red("主控台有錯", run.errors.join("\n"));
 }
 

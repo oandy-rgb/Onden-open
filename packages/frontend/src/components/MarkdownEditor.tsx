@@ -49,7 +49,7 @@ import { foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from
 import { saveFoldMarks } from "../lib/editorFoldStore";
 import { typewriterScroll } from "../lib/editorKeyboard";
 import { useFocusOnceEditable } from "../hooks/useFocusOnceEditable";
-import { noteEditorCore, setNoteEditorReadOnly, setNoteEditorTaskWords } from "../lib/noteEditorCore";
+import { noteEditorCore, setNoteEditorReadOnly, setNoteEditorCardsOff, setNoteEditorTaskWords } from "../lib/noteEditorCore";
 import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { bindEditorNote } from "../lib/editorParagraphActions";
 import { blockHistoryPreview } from "../lib/blockHistoryPreview";
@@ -139,6 +139,8 @@ type Props = {
   blockFunctions?: BlockFunction[];
   /** The words that make a checkbox line a task (lib/lineWords; empty while the tasks module is off). */
   taskWords?: readonly string[];
+  /** The review module is off: `{{review}}` reads as written. */
+  cardsOff?: boolean;
   /** Open a note an embed shows (the 「開啟手寫頁」 button under a `![[drawing]]`,
    *  lib/editorEmbeds): its title and id, as a clicked [[link]] opens it. */
   onOpenWikilink?: (label: string, targetId: string | null) => void;
@@ -292,7 +294,7 @@ function useAttributeValueInput(viewRef: RefObject<EditorView | null>, onAttrSet
 
 function MarkdownEditor({
   value, onChange, onComposingChange, nodes, nodeKey, noteTitle, workspaceTags = [], onMediaInsert, onUnsupportedDrop, placeholder,
-  onCreateNote, attrClassTags = [], onAttrSet, onCreateTask, onInsertPage, moduleInserts, editLeftNote, zen = false, readOnly = false, blockFunctions = NO_FUNCTIONS, taskWords = NO_WORDS,
+  onCreateNote, attrClassTags = [], onAttrSet, onCreateTask, onInsertPage, moduleInserts, editLeftNote, zen = false, readOnly = false, blockFunctions = NO_FUNCTIONS, taskWords = NO_WORDS, cardsOff = false,
   onOpenWikilink, onImportModuleTag, canEditEmbedSource, blockCitations, onOpenBlockCitations, onOpenNoteHistory, mentions, suggestions, handToAi,
 }: Props, ref: React.Ref<MarkdownEditorHandle>) {
   const t = useT();
@@ -415,6 +417,7 @@ function MarkdownEditor({
           embeds: embedContext,
           readOnly,
           taskWords,
+          cardsOff,
           enterFirst: completion.accept,
           afterFormat: toolbars.close,
           // Each lands where the caret is, in order, so the person can keep typing after the last.
@@ -567,6 +570,10 @@ function MarkdownEditor({
   useEffect(() => {
     if (viewRef.current) setNoteEditorTaskWords(viewRef.current, taskWords);
   }, [taskWords]);
+
+  useEffect(() => {
+    if (viewRef.current) setNoteEditorCardsOff(viewRef.current, cardsOff);
+  }, [cardsOff]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: lineTasksRef.current.reconfigure(lineTasks.of(noteLineTasks)) });

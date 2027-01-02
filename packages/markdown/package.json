@@ -83,6 +83,10 @@
       "types": "./src/stepsEnhance.ts",
       "default": "./dist/stepsEnhance.js"
     },
+    "./function-rewrite": {
+      "types": "./src/functionRewrite.ts",
+      "default": "./dist/functionRewrite.js"
+    },
     "./block-tags": {
       "types": "./src/blockTags.ts",
       "default": "./dist/blockTags.js"

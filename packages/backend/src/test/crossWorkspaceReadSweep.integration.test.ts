@@ -271,7 +271,7 @@ const TEXT_KEYED: Record<string, string> = {
 // ratchet:list sweep-unseeded-tables
 const UNSEEDED_TABLES: Record<string, string> = {
   dispatcher_pending: "the queue of derived work not done yet (drained by awaitAllDispatchers); a row here is transient by design",
-  owner_member_migration_log: "migration 097's own log of what it converted in the workspaces that existed then; nothing at runtime writes it",
+  owner_member_migration_log: "the log of one-time conversions (migration 097's, and the `{task}` pass's list of notes left: services/functionWordRewrite.ts); only the system job reads it, by workspace",
   blobs: "content-addressed text shared by every workspace (keyed by hash); no workspace owns a row",
   rate_limit_hits: "per-IP / per-route counters of the whole server, written by the rate limiter, not by workspace data",
   schema_migrations: "the server's migration ledger",

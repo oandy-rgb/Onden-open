@@ -2,7 +2,7 @@
 // A character diff takes a long tag two paragraphs share for text that stayed, so an anchor follows the tag to the other paragraph; the words do not.
 // Pure functions of the texts, like the rest of the mover: every node places the same anchors (mapping.ts moveAnchorFacts).
 
-import { checklistLine, stripLineMarker } from "@onden/markdown";
+import { checklistLine, parseLineTime, stripLineMarker } from "@onden/markdown";
 import { blockFunctionNamed } from "@onden/markdown/block-functions";
 import { lineTrailerTags, withoutLineTrailers } from "@onden/markdown/block-id";
 import { writtenTagName } from "../lineWordRules.js";
@@ -38,6 +38,23 @@ export function sameWords(a: string, b: string): boolean {
   const words = ownWords(a);
   return words !== "" && ownWords(b) === words && canCarry(a)(b);
 }
+
+/** A checkbox line without the clock time its text starts with; any other text as it is. */
+const withoutTime = (text: string): string => {
+  const box = checklistLine(firstLine(text));
+  return box ? box.prefix + parseLineTime(text.slice(box.prefix.length)).rest : text;
+};
+
+/** sameWords() for two texts at ONE place: there a task line that only got, lost or changed its time is the same line, however
+ *  short its title (the time is over half of `- [ ] 15:00–16:00 買牛奶`). Not for finding a line elsewhere: two lines may differ
+ *  by their time alone. */
+export const sameWordsButTime = (a: string, b: string): boolean => sameWords(withoutTime(a), withoutTime(b));
+
+/** Whether `b`, standing where the editor says the task line `a` still starts and ends, is that line with other words: a title
+ *  selected and typed over leaves the box and the tags. Only on the editor's word — in a derived change the old line may as well
+ *  have been deleted and another written in its place. */
+export const retitled = (a: string, b: string): boolean =>
+  !a.includes("\n") && !b.includes("\n") && isTaggedBox(a) && isTaggedBox(b) && canCarry(a)(b);
 
 /** A span starts after its line's indent, as an anchor does. */
 const spanOfLines = (lines: string, lineStart: number): Span => ({ from: lineStart + lines.length - lines.trimStart().length, to: lineStart + lines.length });

@@ -1,6 +1,7 @@
 import { ListChecks } from "lucide-react";
 import { t, tn } from "../../lib/i18n";
 import { calendarDayOf } from "@onden/markdown";
+import { taskShown } from "../../lib/taskShown";
 import { todayId, workspaceTimeZone } from "../../lib/localDate";
 import { displayTitle } from "../../lib/noteLabel";
 import { isOpen } from "../../lib/tasks";
@@ -25,7 +26,7 @@ export default function taskNoteFunctionRows({ node, tasks, tasksLoading, tasksU
 /** A count and a nearest date require all the rows, unlike the details and actions. */
 function taskSummary(mine: NoteFunctionEnv["tasks"]) {
   // The nearest day it is due: the deadline, else the day to do it.
-  const dated = mine.flatMap((task) => { const day = calendarDayOf(task.deadline ?? task.when_date ?? task.due_date ?? null, workspaceTimeZone()); return day ? [{ task, day }] : []; })
+  const dated = mine.flatMap((task) => { const day = calendarDayOf(task.deadline ?? taskShown(task).when, workspaceTimeZone()); return day ? [{ task, day }] : []; })
     .sort((a, b) => a.day.localeCompare(b.day));
   const count = tn("1 task", "{n} tasks", mine.length);
   return dated[0] ? t("{count}, nearest {due}", { count, due: deadlineLabel(dated[0].day, todayId(), t) }) : count;

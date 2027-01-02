@@ -41,7 +41,7 @@
 :root[data-theme="dark"] { --task-orange: #fdba74; --task-orange-solid: #fb923c; --task-orange-on: #1c1917; --task-blue: #93c5fd; --task-purple: #d8b4fe; }
 
 /* The settings sheet: ui/Sheet on the phone, a centred card on desktop. */
-.tk-sheet { width: min(560px, 100%); box-sizing: border-box; padding: var(--ac-space-6); }
+.tk-sheet { width: min(560px, 100%); box-sizing: border-box; padding: var(--ac-space-6); container: task-sheet / inline-size; }
 @media (width > 600px) {
   .tk-sheet-layer.ui-modal[open] { padding: var(--ac-space-5); }
   .tk-sheet {
@@ -49,38 +49,51 @@
     background: var(--ac-surface); color: var(--ac-ink);
     border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
   }
+  .tk-sheet.tk-sheet--split { width: min(920px, 100%); }
 }
-.tk-sheet-top { display: flex; gap: var(--ac-space-4); align-items: center; }
+/* The head: circle, title, ⋯, ✕. */
+.tk-sheet-head .ui-sheet-header__title { flex: 1; min-width: 0; }
+.tk-sheet-top { display: flex; gap: var(--ac-space-2); align-items: center; min-width: 0; }
 .tk-sheet-title { flex: 1; min-width: 0; min-height: 44px; font: inherit; --onden-input-size: 1.1em; font-size: var(--onden-input-size); font-weight: var(--ac-fw-semibold); padding: 0 var(--ac-space-4); border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-md); background: none; color: inherit; }
 .tk-sheet-title:focus { border-color: var(--ac-accent); }
-.tk-sheet-title--static { display: flex; align-items: center; overflow-wrap: anywhere; }
 /* Where a note's task was written: a link to that line. */
 .tk-sheet-from { display: inline-flex; align-items: center; gap: var(--ac-space-1); min-height: 44px; margin: 0 var(--ac-space-4) var(--ac-space-2); padding: 0; border: 0; background: none; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-accent); cursor: pointer; }
 .tk-sheet-source { margin: var(--ac-space-2) var(--ac-space-4) var(--ac-space-5); font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.tk-sheet-group { margin: var(--ac-space-5) 0 var(--ac-space-2); }
 .tk-sheet-label { font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-caption); margin: 0 0 var(--ac-space-2) var(--ac-space-1); }
-.tk-sheet-label small { font-weight: var(--ac-fw-regular); margin-left: var(--ac-space-4); color: var(--ac-muted); }
-.tk-pills { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.tk-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .tk-pill {
   min-height: var(--ac-tap); padding: 0 var(--ac-space-6); border-radius: var(--ac-radius-full); font: inherit; cursor: pointer; box-sizing: border-box;
   border: var(--ac-border-thin) solid transparent; background: var(--ac-overlay-hover); color: var(--ac-ink);
 }
 .tk-pill:hover:not(.tk-pill--on) { background: var(--ac-overlay-hover); }
-.tk-sheet-loose { align-items: center; margin-top: var(--ac-space-4); }
 .tk-sheet-loose-label { margin: 0 var(--ac-space-1); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-/* A setting as one line: grey while nothing is set, in ink once something is; its choices open under it. */
-.tk-sheet-rows { margin-top: var(--ac-space-5); border-top: var(--ac-border-thin) solid var(--ac-line); }
-.tk-sheet-rows + .tk-sheet-rows { margin-top: 0; border-top: 0; }
-.tk-sheet-rows > .tk-sheet-example { margin: var(--ac-space-5) var(--ac-space-1); }
+/* 時間: a time a row, the day at the left and its hours at the right; no lines between. */
+.tk-times { margin-top: var(--ac-space-4); }
+.tk-time-list { margin: 0; padding: 0; list-style: none; }
+.tk-time-row, .tk-time-add { display: flex; align-items: center; width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-4); border: 0; border-radius: var(--ac-radius-md); background: none; color: var(--ac-ink); font: inherit; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+.tk-time-row { justify-content: space-between; gap: var(--ac-space-5); }
+.tk-time-row:hover, .tk-time-add:hover:not(:disabled) { background: var(--ac-overlay-hover); }
+.tk-time-row.is-selected { background: var(--ac-selected); }
+.tk-time-row.is-past, .tk-time-row.is-past .tk-time-day { color: var(--ac-muted); }
+.tk-time-day.is-today { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+.tk-time-add { gap: var(--ac-space-2); color: var(--ac-muted); }
+.tk-time-add:disabled { cursor: default; opacity: var(--ac-opacity-disabled); }
+/* 截止 and 提醒, set apart by space. */
+.tk-sheet-rows { margin-top: var(--ac-space-8); }
+.tk-sheet-rows .setting-row, .arrange .setting-row { border-bottom: 0; }
 .tk-pill--on { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
 .tk-sheet-input { min-height: var(--ac-tap); padding: 0 var(--ac-space-5); margin: var(--ac-space-4) 0; font: inherit; border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; box-sizing: border-box; }
 .tk-sheet-input--n { width: 72px; }
 .tk-sheet-custom { display: flex; align-items: center; gap: var(--ac-space-4); }
 .tk-sheet-example { margin: var(--ac-space-2) var(--ac-space-4); font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-/* What can be done with the task, one per line with what it does; deleting is last and apart. */
-.tk-sheet-foot { display: flex; flex-direction: column; margin-top: var(--ac-space-4); }
-.tk-sheet-foot button { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--ac-space-5); min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-1); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.tk-sheet-foot button small { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.tk-sheet-foot .tk-sheet-delete { margin-top: var(--ac-space-2); border-top: var(--ac-border-thin) solid var(--ac-line); color: var(--task-orange); }
 .tk-sheet-notes ul { margin: 0; padding: 0; list-style: none; }
 .tk-sheet-notes li button { width: 100%; min-height: var(--ac-tap); text-align: left; border: 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); background: none; color: inherit; font: inherit; cursor: pointer; }
+/* 「安排時間」 beside the task where the card is wide enough; on a narrow one it is the next layer. */
+.tk-sheet-columns { display: flex; align-items: flex-start; gap: var(--ac-space-8); min-width: 0; }
+.tk-sheet-main { flex: 1 1 0; min-width: 0; }
+.tk-sheet-side { flex: 1 1 0; min-width: 0; }
+.tk-sheet-layer-head { display: none; align-items: center; gap: var(--ac-space-2); margin-bottom: var(--ac-space-4); }
+@container task-sheet (max-width: 600px) {
+  .tk-sheet-main:not(:only-child) { display: none; }
+  .tk-sheet-layer-head { display: flex; }
+}

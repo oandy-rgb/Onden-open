@@ -15,6 +15,7 @@
 // lib/taskChips.ts.
 
 import { useSyncExternalStore } from "react";
+import { taskShown } from "./taskShown";
 import { checklistLine, nodeRefId } from "@onden/markdown";
 import type { WikilinkNode } from "./wikilinks";
 import { normalizeText } from "@onden/markdown";
@@ -31,6 +32,10 @@ export type TaskRefRow = {
   when_date?: string | null;
   /** The pre-rework spelling of `when_date`. */
   due_date?: string | null;
+  time?: string | null;
+  until?: string | null;
+  /** Its list of times, when it has been planned more than once. */
+  times?: string | null;
   deadline?: string | null;
   evening?: boolean | null;
   someday?: boolean | null;
@@ -43,6 +48,9 @@ export type TaskFacts = {
   status: string;
   done: boolean;
   when: string | null;
+  /** For a task planned more than once: when the shown time starts, and how many more are ahead. */
+  time?: string;
+  more?: number;
   evening: boolean;
   someday: boolean;
   deadline: string | null;
@@ -74,6 +82,8 @@ export function taskRefsFrom(
   return tasks.map((row) => {
     const note = row.node_id ? host.get(row.node_id) : undefined;
     const space = note ? note.space_id ?? null : row.space_id ?? null;
+    // Planned more than once: its next time, and how many after it.
+    const listed = row.times ? taskShown(row) : null;
     return {
       id: row.id,
       title: row.title,
@@ -83,7 +93,9 @@ export function taskRefsFrom(
       task: {
         status: row.status,
         done: row.status === "done",
-        when: row.when_date ?? row.due_date ?? null,
+        when: listed ? listed.when : row.when_date ?? row.due_date ?? null,
+        ...(listed?.time ? { time: listed.time } : {}),
+        ...(listed?.more ? { more: listed.more } : {}),
         evening: !!row.evening,
         someday: !!row.someday,
         deadline: row.deadline ?? null,

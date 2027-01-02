@@ -29,9 +29,9 @@
     },
     {
       "id": "device-mode",
-      "need": "伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、離開自己那一份回伺服器網頁",
+      "need": "伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、改成自己存一份、離開自己那一份回伺服器網頁",
       "area": "共用邏輯",
-      "entry": [{ "file": "packages/frontend/src/lib/deviceMode.ts", "exports": ["besideServerPage", "goToServerPage"] }],
+      "entry": [{ "file": "packages/frontend/src/lib/deviceMode.ts", "exports": ["besideServerPage", "goToServerPage", "startOwnCopy", "chooseOwnCopy"] }],
       "use": "import { goToServerPage } from \"./lib/deviceMode\";\nvoid goToServerPage(\"https://server.example\");",
       "replaces": "各處自己比對路徑、自己清選擇與 Service Worker",
       "rules": [],

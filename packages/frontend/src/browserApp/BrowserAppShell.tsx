@@ -5,7 +5,7 @@ import { systemLanguageTag } from "../lib/i18n";
 import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
-import { goToServerPage } from "../lib/deviceMode";
+import { goToServerPage, isSettingUpOwnCopy } from "../lib/deviceMode";
 import { onPageCached, onPageHide } from "../lib/pageHide";
 import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
@@ -42,6 +42,7 @@ const TemporaryNotice = lazyWithReload(() => import("./TemporaryNotice"), { floa
 // The save line of one of the owner's devices (lib/hostCapabilities.ts "localNode").
 const NodeNotice = lazyWithReload(() => import("./NodeNotice"), { floats: false });
 const StartChoice = lazyWithReload(() => import("./StartChoice"));
+const KeepingCopy = lazyWithReload(() => import("./KeepingCopy"));
 // Taking a file from another device: loaded only when the person chose it (browserApp/bringNotes.ts).
 const BringNotes = lazyWithReload(() => import("./BringNotes"));
 /** Built with `--start-choice` (scripts/build-browser.mjs): a first visit starts on a choice (browserApp/startChoice.ts). */
@@ -59,6 +60,8 @@ type Phase =
   | { kind: "other-tab" }
   /** No Web Locks: two tabs could not be kept apart, and two writers would mix their saves into one broken copy. */
   | { kind: "no-tab-lock" }
+  /** Setting this browser's own copy up, before the device chose it (lib/deviceMode.ts): the app is not mounted, nothing is shown of the empty copy. */
+  | { kind: "keeping"; persisted: boolean }
   | { kind: "failed"; reason: BootFailureKind; client: WorkerClient; otherCopy: BrowserOtherCopy }
   | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean; node: boolean; otherCopy: BrowserOtherCopy; unsureOfCopy: number; forOtherCopy: number }
   /** One of the owner's devices the person signed out of (lib/accountStorage.ts deviceSignedOut): the notes stay here; `signIn` goes on to `ready` with no
@@ -120,7 +123,9 @@ export default function BrowserAppShell() {
       // Waiting for (or half way through) a file from another device: this start is on an empty copy, without the samples.
       const bringState = temporary ? null : readBringState();
       const workerUrl = new URL("worker.js", documentBaseUrl());
-      if (bringState) workerUrl.searchParams.set(DEVICE_FILE_EMPTY_PARAM, "1");
+      // setting the own copy up: an empty copy, without the samples (the join takes only an empty one)
+      const keeping = isSettingUpOwnCopy();
+      if (bringState || keeping) workerUrl.searchParams.set(DEVICE_FILE_EMPTY_PARAM, "1");
       workerUrl.searchParams.set(BROWSER_APP_PLACE_PARAM, localPlace());
       const store = readUrlParams().get("store");
       if (temporary) { workerUrl.searchParams.set(BROWSER_APP_TEMP_PARAM, "1"); workerUrl.searchParams.set(BROWSER_APP_LANG_PARAM, systemLanguageTag()); }
@@ -198,6 +203,13 @@ export default function BrowserAppShell() {
         // The notes come before the program's copy: a save that found no space gets that copy's space.
         client.onSaveState((state) => { void makeRoomForNotes(state, () => client.flush()); });
       }
+      if (keeping) {
+        const kept = await persisted;
+        if (cancelled) return;
+        if (kept === true) stopKeeping = keepProgram(); // the choice waits for the whole program to be here
+        setPhase({ kind: "keeping", persisted: kept === true });
+        return;
+      }
       // Before the app mounts (it mounts on "ready"): which kind of page this is, from the worker (browserApp/hostKind.ts).
       let node = false;
       if (LOCAL_NODE && !temporary) {
@@ -245,7 +257,8 @@ export default function BrowserAppShell() {
     )}
     {phase.kind === "choose" && <Suspense fallback={null}><StartChoice onUse={phase.use} onTemporary={phase.temporary} onBring={phase.bring} /></Suspense>}
     {phase.kind === "bring" && <Suspense fallback={null}><BringNotes client={phase.client} interrupted={phase.interrupted} onLeave={phase.leave} /></Suspense>}
-    {phase.kind !== "choose" && phase.kind !== "bring" && phase.kind !== "ready" && (!appShown || covered) && <main className="browser-app-status">
+    {phase.kind === "keeping" && <Suspense fallback={null}><KeepingCopy persisted={phase.persisted} /></Suspense>}
+    {phase.kind !== "choose" && phase.kind !== "bring" && phase.kind !== "keeping" && phase.kind !== "ready" && (!appShown || covered) && <main className="browser-app-status">
       {phase.kind === "online-only" && (
         <>
           <h1>這裡只能連線使用</h1>

@@ -8,7 +8,7 @@ import { collabRooms } from "./rooms.js";
 import { serveStream } from "./stream.js";
 import { forwardToHub } from "./hubForward.js";
 import { ROOM_LIMITS } from "./limits.js";
-import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
+import { HANDBACK_MAX_UPDATES, TYPING_MAX_UPDATES } from "@onden/markdown/contract";
 
 // The live-editing channel of a note (experiment, ONDEN_REALTIME_COLLAB=1). Down: one server-sent-event stream per
 // editor (a different stream from /api/events/stream, which is blind on purpose and carries no text). Up: POSTs.
@@ -30,7 +30,7 @@ const position = z.number().int().min(0).max(100_000_000);
 export const typingBody = z.object({
   client_id: clientId,
   version: z.number().int().min(0),
-  updates: z.array(z.object({ changes: z.unknown() })).min(1).max(200),
+  updates: z.array(z.object({ changes: z.unknown() })).min(1).max(TYPING_MAX_UPDATES),
 });
 export const handBackBody = z.object({
   client_id: clientId,

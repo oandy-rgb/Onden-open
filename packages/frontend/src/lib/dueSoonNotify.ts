@@ -15,7 +15,8 @@
 // moves overdue→today (a new day rolled over) is a NEW key, so it fires again
 // once — which is the desired "it's due today now" nudge.
 
-import { REMIND_CATCH_UP_MS, taskBucket, dueReminderMoment, reminderAgoMs, reminderKey, reminderMoment, reminderStatusOpen, type ReminderNow as Now } from "@onden/markdown";
+import { REMIND_CATCH_UP_MS, taskBucket, dueReminderMoment, reminderAgoMs, reminderKey, reminderStatusOpen, type ReminderNow as Now } from "@onden/markdown";
+import { reminderMoments } from "@onden/markdown/task-spans";
 import { t as tr } from "./i18n";
 
 /** The agenda task shape returned by GET /api/tasks/agenda. */
@@ -35,6 +36,8 @@ export type AgendaTask = {
   remind_at?: string | null;
   /** HH:MM it starts, on the day `due_date`. */
   time?: string | null;
+  /** Its list of times (@onden/markdown taskSpans): each one reminds. */
+  times?: string | null;
 };
 
 export type Agenda = { buckets: Record<string, AgendaTask[]>; count: number };
@@ -179,11 +182,11 @@ export function pendingRemindNotices(
   for (const key of alreadyFired) if (isRemindKey(key) && !pastCatchUp(key, now)) live.add(key);
   for (const task of allTasks(agenda)) {
     if (!reminderStatusOpen(task.status)) continue;
-    const moment = reminderMoment(task, now.dayStartHour);
+    for (const moment of reminderMoments(task, now.dayStartHour)) live.add(reminderKey(task.id, moment));
+    const moment = dueReminderMoment(task, now);
     if (!moment) continue;
     const key = reminderKey(task.id, moment);
-    live.add(key);
-    if (alreadyFired.has(key) || !dueReminderMoment(task, now)) continue;
+    if (alreadyFired.has(key)) continue;
     notices.push({
       key, taskId: task.id, nodeId: task.node_id, urgent: false,
       title: tr("Reminder: {title}", { title: task.title }),

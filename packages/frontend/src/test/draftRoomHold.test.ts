@@ -17,7 +17,7 @@ vi.mock("../lib/localDb", () => ({
 const { noWorkspaceData, api } = await import("../lib/api");
 const { resetAppState, getAppState, setData } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
-const { editNoteText, resetDraftForNode, typeIntoDraft, flushPendingSave, applyRemoteNode, prepareEditorForExit, __resetDraftStateForTests } = await import("../lib/data/draftActions");
+const { editNoteText, resetDraftForNode, typeIntoDraft, flushPendingSave, applyRemoteNode, prepareEditorForExit, queuedDraftOutcome, __resetDraftStateForTests } = await import("../lib/data/draftActions");
 const { beginBodyRewrite, restoreOverviewDraft } = await import("../lib/data/draftRewrite");
 const { holdNoteForRoom } = await import("../lib/data/draftRoomHold");
 
@@ -65,6 +65,17 @@ describe("a note held by a live-editing room", () => {
     typeIntoDraft("a", { markdown: "newer, in the room" });
     applyRemoteNode({ ...note, markdown: "older, from the last store" });
     expect(getAppState().overviewDraft).toBe("newer, in the room");
+    hold.release({ stored: true });
+  });
+
+  it("words that wait for the room are waiting, not refused, though nothing of them is in the queue", () => {
+    setup();
+    const hold = holdNoteForRoom("a")!;
+    typeIntoDraft("a", { markdown: "typed while cut off" });
+    hold.status("queued");
+    expect(getAppState().saveStatus).toBe("queued");
+    expect(queuedDraftOutcome("a")).toBe("queued");
+    hold.status("saved");
     hold.release({ stored: true });
   });
 

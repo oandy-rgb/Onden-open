@@ -424,7 +424,7 @@ describe.skipIf(!isTestDb)("idempotency claim shares the route transaction", () 
   it("POST /api/nodes/:id/tasks (createTaskNode) is idempotent end-to-end — replay makes no second task", async () => {
     const key = crypto.randomUUID();
     const r1 = await req(`/api/nodes/${nodeId}/tasks`, { method: "POST", json: { title: "do-the-thing" }, idem: key });
-    expect(r1.status).toBe(201);
+    expect(r1.status, await r1.clone().text()).toBe(201); // (the refusal's own words: a 409 here once named nothing, public run 53283950566)
     const created = (await r1.json()) as { id: string };
 
     // Replay the whole request: the first sub-mutate hits the committed key and

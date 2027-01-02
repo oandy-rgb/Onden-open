@@ -14,6 +14,7 @@
 import { signInAddress } from "../../services/aiSignIn.js";
 import { createHash, randomUUID } from "node:crypto";
 import { SWEEP_API_KEY, type SweepObjects } from "./sweepWriteWorld.js";
+import { FOLLOWS } from "./engineTyping.js";
 
 export type SweepRequest = {
   params?: Record<string, string>;
@@ -51,7 +52,7 @@ const questionFile = (): { bytes: Uint8Array; contentType: string } => ({
 
 export const WRITE_CONTENT: Record<string, SweepContent> = {
   // Live editing (modules/collab, on in the sweep): the room is memory, the note is written by the room's own save (updateNode)
-  "POST /api/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note } }),
+  "POST /api/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note }, json: { engines: FOLLOWS } }),
   "POST /api/collab/notes/:nodeId/updates": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
   "POST /api/collab/notes/:nodeId/handback": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
   "POST /api/collab/notes/:nodeId/cursor": (o, r) => ({ params: { nodeId: o.note }, json: { client_id: r.collabEditor, version: 0, anchor: 0, head: 1 } }),
@@ -311,9 +312,9 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // a device's own credential; a session or a person signed in is not a device
   "POST /api/peer/joined": (o) => ({ headers: { authorization: `Bearer ${o.peerCredential}` }, json: { cut: Number(o.peerCut) } }),
   // a device's door into the rooms (ONDEN_PEER_COLLAB, on in the sweep): a device that joined brings no turn code until its first join
-  "POST /api/peer/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN } }),
-  "POST /api/peer/collab/notes/:nodeId/updates": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
-  "POST /api/peer/collab/notes/:nodeId/handback": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor, version: 0, updates: jsonOf(r.collabTyping) } }),
+  "POST /api/peer/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, engines: FOLLOWS } }),
+  "POST /api/peer/collab/notes/:nodeId/updates": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor, version: 0, updates: jsonOf(r.deviceTyping) } }),
+  "POST /api/peer/collab/notes/:nodeId/handback": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor, version: 0, updates: jsonOf(r.deviceTyping) } }),
   "POST /api/peer/collab/notes/:nodeId/seal": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor } }),
   "POST /api/peer/collab/notes/:nodeId/cursor": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor, version: 0, anchor: 0, head: 1 } }),
   "POST /api/peer/collab/notes/:nodeId/leave": (o, r) => ({ params: { nodeId: o.note }, headers: { authorization: `Bearer ${o.peerJoined}` }, json: { client_id: r.deviceEditor } }),

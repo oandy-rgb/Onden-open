@@ -134,7 +134,7 @@ test("CAN-02: stale layout replay, quick-create entries, offline create, refused
   const p1 = (await placed(qb.id)).length;
   const cards1 = await page.locator(".react-flow__node").count();
   await context.setOffline(true);
-  await expect.poll(() => syncLabel(page)).toMatch(/Offline/);
+  await expect.poll(() => syncLabel(page)).toMatch(/Can't reach your server/);
   at = await bareSpot();
   await page.mouse.dblclick(at.x, at.y);
   await expect(page.locator(".card-node-title-input:focus"), "the new card's title is ready for typing (lib/cardTitleFocus.ts)").toHaveCount(1);

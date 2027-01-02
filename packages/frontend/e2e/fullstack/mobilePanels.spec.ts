@@ -37,7 +37,8 @@ test("no top bar: 「More」 holds the account, its touch row is big enough, a d
   // Offline: a dot on 「More」, and its name says why.
   await context.setOffline(true);
   await expect(syncBadge(page)).toBeVisible();
-  await expect(more).toHaveAccessibleName(/offline/i);
+  // This page only connects to its server, and says that rather than just 「offline」.
+  await expect(more).toHaveAccessibleName(/Can't reach your server/);
   await context.setOffline(false);
   await expect(syncBadge(page)).toHaveCount(0, { timeout: 30_000 });
 });

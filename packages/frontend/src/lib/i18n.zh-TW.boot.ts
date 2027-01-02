@@ -664,4 +664,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "“{title}” above it is still hidden, so it does not show yet.": "它上面的「{title}」還在隱藏，所以還看不到。",
   "Put back on the tree": "放回樹上",
   "This version of Onden cannot show this tab.": "這個版本的 Onden 顯示不了這個分頁。",
+  "Can't reach your server. This device only connects to it.": "連不上伺服器，這台只是連著它。",
 };

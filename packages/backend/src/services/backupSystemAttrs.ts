@@ -31,6 +31,7 @@
 //                         by a module that writes them again.
 
 import { isCalendarDay, isClockTime, isSystemAttr, parseRecur, TASK_STATUSES } from "@onden/markdown";
+import { isTaskSpansValue } from "@onden/markdown/task-spans";
 import { PLACE_ATTR } from "@onden/markdown/contract";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { db } from "../dbKysely.js";
@@ -69,6 +70,7 @@ const TASK_FIELD_RULES: Record<string, (value: string) => boolean> = {
   _task_remind_at: (value) => isInstant(value) || isWallClock(value),
   _task_time: isClockTime,
   _task_until: isClockTime,
+  _task_times: isTaskSpansValue,
   _task_done_at: isInstant,
 };
 

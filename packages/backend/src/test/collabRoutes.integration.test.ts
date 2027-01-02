@@ -17,6 +17,8 @@ const { closeAll: closeAllRooms, timing: collabTiming } = collabRooms;
 import { persistActor } from "./helpers/persistActor.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { collabEngineKind } from "../services/collabFlag.js";
+import { asSent, ENGINES, FOLLOWS, runsEngine } from "./helpers/engineTyping.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -24,16 +26,24 @@ vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../d
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
 
-describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
+describe.skipIf(!isTestDb).each(ENGINES)("live-editing routes (DB), engine %s", (kind) => {
+  runsEngine(kind);
   const actors = new Map<string, ActorCtx>();
   let app: Hono<{ Variables: { actor: ActorCtx | null } }>;
   let note = "";
 
-  const call = (who: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+  const request = (who: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     app.request(`/api/collab/notes/${note}${path}`, {
       method, headers: { "content-type": "application/json", ...(who ? { "x-test-actor": who } : {}), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  /** As the page of the room's engine sends it: a join says every engine is followed, typing goes in the engine's own form. */
+  const call = (who: string | null, method: string, path: string, body?: unknown, headers?: Record<string, string>) => {
+    if (path === "/join") return request(who, method, path, { engines: FOLLOWS }, headers);
+    if (path !== "/updates") return request(who, method, path, body, headers);
+    const typed = body as { client_id: string; version: number; updates: unknown[] };
+    return request(who, method, path, { ...typed, updates: asSent(collabRooms.roomOf(WS, note)?.engine, typed.client_id, typed.version, typed.updates) }, headers);
+  };
   const insert = (len: number, at: number, text: string) => ({ changes: ChangeSet.of({ from: at, insert: text }, len).toJSON() });
 
   /** Reads frames off a stream until `until` is satisfied. */
@@ -117,7 +127,8 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
       const [data, id, ...end] = packet.split("\n");
       expect(id).toBe("id: 2");
       expect(end).toEqual(["", ""]);
-      expect(JSON.parse(data!.slice(6))).toEqual({ kind: "updates", from: 1, updates: [{ client_id: a.client_id, ...insert(2, 2, "你\n😀") }] });
+      const sent = kind === "ot" ? insert(2, 2, "你\n😀").changes : { id: `${a.client_id}:2`, parents: [`${a.client_id}:1`], ops: [[2, 0, "你\n😀"]] };
+      expect(JSON.parse(data!.slice(6))).toEqual({ kind: "updates", from: 1, updates: [{ client_id: a.client_id, changes: sent }] });
     } finally { await reader.cancel(); }
   });
 
@@ -143,7 +154,7 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
     expect(nobody.status).toBe(409);
     const garbage = await call("ann", "POST", "/updates", { client_id: a.client_id, version: 0, updates: [{ changes: "nonsense" }] });
     expect(garbage.status).toBe(422);
-    const wrongLength = await call("ann", "POST", "/updates", { client_id: a.client_id, version: 0, updates: [insert(99, 0, "x")] });
+    const wrongLength = await call("ann", "POST", "/updates", { client_id: a.client_id, version: 0, updates: [insert(99, 99, "x")] });
     expect(wrongLength.status).toBe(422);
   });
 
@@ -356,19 +367,25 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
     expect(text).toContain('"reason":"removed"');
   }, 20_000);
 
-  it("engine B (ONDEN_COLLAB_ENGINE=eg-walker): a page that does not say it follows it is refused; one that does types edits that are saved into the note", async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", "eg-walker");
+  it("a server not told which engine runs engine B", async () => {
+    vi.stubEnv("ONDEN_COLLAB_ENGINE", "");
+    expect(collabEngineKind()).toBe("eg-walker");
+    vi.unstubAllEnvs();
+  });
+
+  it("engine B (the default): a page that does not say it follows it is refused; one that does types edits that are saved into the note", async () => {
+    vi.stubEnv("ONDEN_COLLAB_ENGINE", "");
     try {
       await newNote("hello");
-      const old = await call("ann", "POST", "/join", {});
+      const old = await request("ann", "POST", "/join", {});
       expect(old.status).toBe(409);
       expect(await old.json()).toMatchObject({ error: "collab_engine" });
-      const joined: CollabJoin = await (await call("ann", "POST", "/join", { engines: ["eg-walker"] })).json();
+      const joined: CollabJoin = await (await request("ann", "POST", "/join", { engines: ["eg-walker"] })).json();
       expect(joined).toMatchObject({ engine: "eg-walker", doc: "hello", history: { base: "hello", heads: [], edits: [] } });
-      const typed = await call("ann", "POST", "/updates", { client_id: joined.client_id, version: 0, updates: [{ changes: { id: `${joined.client_id}:1`, parents: [], ops: [[5, 0, "!"]] } }] });
+      const typed = await request("ann", "POST", "/updates", { client_id: joined.client_id, version: 0, updates: [{ changes: { id: `${joined.client_id}:1`, parents: [], ops: [[5, 0, "!"]] } }] });
       expect(await typed.json()).toEqual({ version: 1 });
       // an engine A batch is nothing to this room
-      expect((await call("ann", "POST", "/updates", { client_id: joined.client_id, version: 1, updates: [insert(6, 6, "?")] })).status).toBe(422);
+      expect((await request("ann", "POST", "/updates", { client_id: joined.client_id, version: 1, updates: [insert(6, 6, "?")] })).status).toBe(422);
       await collabRooms.flushAll();
       expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note])).rows[0]!.markdown).toBe("hello!");
     } finally {

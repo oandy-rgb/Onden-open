@@ -29,7 +29,7 @@ import { sha256Hex } from "../../utils.js";
 import { PROPS_SEED as seed } from "../../../../../scripts/lib/testSeed.mjs";
 import { buildDatabase } from "../helpers/databaseBuild.js";
 import { makeRng } from "../helpers/distSim/rng.js";
-import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "../helpers/peerProcesses.js";
+import { Browser, centreAddressOf, centreEnvOf, onAFreePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "../helpers/peerProcesses.js";
 import { releasesUnderTest, releaseTree, REPOSITORY, type ReleaseTree } from "../helpers/releaseTree.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { INCLUDE_KNOWN } from "../helpers/propsConfig.js";
@@ -211,8 +211,9 @@ describe.skipIf(!isTestDatabase())("a workspace an earlier release made, upgrade
       // ── the release's server and desktop app ──
       const centreCwd = join(scratch, "centre");
       mkdirSync(centreCwd);
-      const centrePort = await freePort();
-      const devicePort = await freePort();
+      // each port is chosen by its process's first start, and kept: the two know each other by these addresses from the pairing on
+      let centrePort = 0;
+      let devicePort = 0;
       const centreEnv: NodeJS.ProcessEnv = { ...centreEnvOf(centrePort), ONDEN_TEST_DISABLE_PEER_SCHEDULE: "1" };
       delete centreEnv.ONDEN_PGLITE_SNAPSHOT;
       const database = `upgrade_${randomUUID().replaceAll("-", "").slice(0, 10)}_test`;
@@ -245,12 +246,21 @@ describe.skipIf(!isTestDatabase())("a workspace an earlier release made, upgrade
         return start([join(tree.desktopSrc, "serverEntry.mjs"), [join(tree.backend, "src")]], layout.data, env, devicePort);
       };
 
-      let server = await startCentre(old);
+      const firstCentre = await onAFreePort((port) => {
+        centrePort = port;
+        Object.assign(centreEnv, centreAddressOf(port));
+        return startCentre(old);
+      });
+      let server = firstCentre.started;
       const centre = new Browser(`http://127.0.0.1:${centrePort}`);
-      const device = new Browser(`http://127.0.0.1:${devicePort}`);
       const ids: Ids = { notes: [], tags: [] };
       // the desktop app makes its database while the server is being filled
-      let [desktop] = await Promise.all([startDevice(old), centre.signUp("owner@centre.test").then(() => applySteps(centre, trace.before, ids))]);
+      const [firstDesktop] = await Promise.all([
+        onAFreePort((port) => { devicePort = port; return startDevice(old); }),
+        centre.signUp("owner@centre.test").then(() => applySteps(centre, trace.before, ids)),
+      ]);
+      let desktop = firstDesktop.started;
+      const device = new Browser(`http://127.0.0.1:${devicePort}`);
       await device.signUp("owner@device.test");
 
       // paired through the owner's phone and joined, as the owner does it (peerJoinTwoProcess proves each step of this)

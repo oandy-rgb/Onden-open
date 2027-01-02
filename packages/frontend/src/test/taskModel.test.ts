@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { todayId } from "../lib/localDate";
 import {
-  bucketTasks, describeDay, homeTab, isOverdue, nextMonday, thisFriday, toTaskItem,
-  whenChanges, whenChoiceOf, type TaskItem, type TaskRow,
+  bucketTasks, describeDay, homeTab, isOverdue, thisFriday, toTaskItem,
+  whenChanges, type TaskItem, type TaskRow,
 } from "../lib/tasks/taskModel";
 
 const TODAY = "2026-10-24"; // a Saturday
@@ -131,24 +131,15 @@ describe("choices and writes", () => {
   it("each 何時做 choice sets all three fields", () => {
     expect(whenChanges({ kind: "evening" }, TODAY)).toEqual({ when_date: TODAY, evening: true, someday: false });
     expect(whenChanges({ kind: "tomorrow" }, TODAY)).toEqual({ when_date: "2026-10-25", evening: false, someday: false });
-    expect(whenChanges({ kind: "nextMonday" }, TODAY)).toEqual({ when_date: "2026-10-26", evening: false, someday: false });
     expect(whenChanges({ kind: "anytime" }, TODAY)).toEqual({ when_date: null, evening: false, someday: false });
     expect(whenChanges({ kind: "someday" }, TODAY)).toEqual({ when_date: null, evening: false, someday: true });
   });
 
-  it("weekday shortcuts", () => {
-    expect(nextMonday("2026-10-26")).toBe("2026-11-02"); // a Monday asks for the next one
+  it("this Friday, and how a day is described", () => {
     expect(thisFriday("2026-10-23")).toBe("2026-10-23");
     expect(thisFriday(TODAY)).toBe("2026-10-30");
     expect(describeDay("2026-10-27", TODAY)).toEqual({ kind: "date", weekday: 2, month: 10, day: 27 });
     expect(describeDay("2026-10-25", TODAY)).toEqual({ kind: "tomorrow" });
-  });
-
-  it("lights the pill that matches the task", () => {
-    expect(whenChoiceOf(item({ id: "a", whenDate: "2026-10-20" }), TODAY)).toBe("today");
-    expect(whenChoiceOf(item({ id: "a", whenDate: TODAY, evening: true }), TODAY)).toBe("evening");
-    expect(whenChoiceOf(item({ id: "a", whenDate: "2026-11-20" }), TODAY)).toBe("date");
-    expect(whenChoiceOf(item({ id: "a", someday: true }), TODAY)).toBe("someday");
   });
 
 });

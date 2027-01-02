@@ -6,6 +6,7 @@
 
 import { dayNoteDate, taskBucket } from "@onden/markdown";
 import type { ContentNode } from "./api";
+import { taskShown } from "./taskShown";
 import { subtreeIdsOf } from "./treeWalk";
 import { displayTitle } from "./noteLabel";
 import { t, tn } from "./i18n";
@@ -35,7 +36,7 @@ function journalTasksAhead(journals: readonly ContentNode[], nodes: readonly Con
   const closed = (status: TaskRow["status"]) => taskBucket({ status, when: null }, today) === "done";
   return tasks.filter((task) => {
     if (!task.node_id || !inJournals.has(task.node_id) || closed(task.status)) return false;
-    const when = task.when_date ?? task.due_date;
+    const when = taskShown(task).when;
     const undated = !when && !task.deadline && !task.someday;
     return ahead(when, task.someday) || ahead(task.deadline) || !!task.recur || (undated && inDaysToCome.has(task.node_id));
   });

@@ -16,6 +16,9 @@ import { notifyMembershipChanged } from "../../services/realtime.js";
 import { collabRooms, type Caller } from "./rooms.js";
 import { collabWork } from "./room.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { useEngineA } from "../../test/helpers/engineA.js";
+
+useEngineA();
 
 /** What the stand-ins answer from. */
 const world = vi.hoisted(() => ({

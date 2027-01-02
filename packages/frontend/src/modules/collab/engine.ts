@@ -6,7 +6,7 @@
 // sends, and takes the room's copy of its own updates as the confirmation. The rule of that protocol: the room's updates are taken ONE AT A TIME
 // (see `receive`); the server rebases the same way.
 //
-// Engine B is Eg-walker (experiment, engineEgWalker.ts).
+// Engine B is Eg-walker (the server's default, engineEgWalker.ts).
 
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@codemirror/collab";
 import { ChangeSet, type EditorState, type Extension, type Transaction } from "@codemirror/state";
@@ -28,6 +28,11 @@ export interface TypingWindow {
 }
 
 export interface CollabClientEngine {
+  /** An editor stays in the room through a broken connection: what it typed meanwhile is placed when it is back, and is on the device as a
+   *  record in case it is not. Absent: the session ends and the text goes back to ordinary saving. */
+  readonly staysThroughBreaks?: true;
+  /** Each of `unconfirmed` says what it was made on, so a list can go up in several requests without the room's answer between them. */
+  readonly splits?: true;
   /** `start` is the join's (CollabJoin `typing`, `typing_unstored`); `stored` is given only where the note holds the join's `doc`. */
   typingWindow?(join: { start: unknown; stored?: { text: string; version: number } }): TypingWindow;
   /** What a leave record needs besides `unconfirmed` where that list is not changes of text; undefined where it is (lib/data/roomLeave.ts). */

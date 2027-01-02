@@ -3,6 +3,7 @@
 // anytime, someday — whose title holds what was typed; with nothing typed, the ones with no time yet.
 
 import { taskBucket } from "@onden/markdown";
+import { taskShown } from "../../lib/taskShown";
 import type { NodeTask } from "../../lib/api";
 
 export type SlotTaskBucket = ReturnType<typeof taskBucket>;
@@ -14,11 +15,11 @@ export function tasksForSlot(tasks: readonly NodeTask[], query: string, date: st
   const needle = query.trim().toLowerCase();
   const rows: Array<SlotTaskChoice & { rank: number }> = [];
   for (const task of tasks) {
-    const bucket = taskBucket({ when: task.when_date ?? task.due_date, someday: task.someday, status: task.status }, today);
+    const bucket = taskBucket({ when: taskShown(task).when, someday: task.someday, status: task.status }, today);
     if (bucket === "done" || bucket === "waiting") continue;
     const title = task.title.toLowerCase();
     if (needle ? !title.includes(needle) : !!task.time) continue;
-    const sameDay = (task.when_date ?? task.due_date) === date && !task.someday;
+    const sameDay = taskShown(task).when === date && !task.someday;
     // the slot's own day first, then what is late, then the rest by how soon; a title that starts with the words first
     rows.push({ task, bucket, rank: (sameDay ? 0 : RANK[bucket] ?? 7) * 2 + (needle && title.startsWith(needle) ? 0 : 1) });
   }

@@ -96,12 +96,19 @@ export async function installHelpers(page) {
   await page.addStyleTag({ content: ".trial-notice, .trial-notice-button, [class*='trial-notice'], .device-notices--whats-new { display: none !important; }" }).catch(() => {});
 }
 
+/** The browser app's save state, or null on a page that has none (selftest.mjs's fake pages). The status words on screen follow it. */
+export function saveState(page) {
+  return page.evaluate(async () => {
+    try { const r = await fetch("/api/browser-app/state"); return r.ok ? await r.json() : null; } catch { return null; }
+  });
+}
+
 /** Wait until the worker says the browser's storage has the latest copy (a reload before that loses the last writes). */
 export async function waitSaved(page, ms = 30_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const s = await page.evaluate(async () => (await fetch("/api/browser-app/state")).json());
-    if (!s.unsaved && s.lastSavedAt !== null) return;
+    const s = await saveState(page);
+    if (s && !s.unsaved && s.lastSavedAt !== null) return;
     await page.waitForTimeout(300);
   }
   throw new Error("the browser app did not save in time");

@@ -525,7 +525,7 @@ body.onden-zen .pane-resizer { display: none; }
 .ui-month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .ui-month-weekday { font-size: var(--ac-fs-xs); color: var(--ac-muted); text-align: center; padding-bottom: var(--ac-space-1); }
 .ui-month-day { position: relative; display: grid; place-items: center; justify-self: center; width: 44px; max-width: 100%; height: 44px; padding: 0; border: 0; border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-small); font-variant-numeric: tabular-nums; cursor: pointer; }
-.ui-month-day:hover:not(:disabled) { background: var(--ac-overlay-hover); }
+.ui-month-day:hover:not(:disabled, .is-picked) { background: var(--ac-overlay-hover); }
 .ui-month-day:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 .ui-month-day.is-out { color: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
 .ui-month-day.is-today { box-shadow: var(--ac-inset-ring-thin); font-weight: var(--ac-fw-semibold); }

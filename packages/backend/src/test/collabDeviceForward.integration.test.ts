@@ -24,6 +24,9 @@ import { ROOM_LIMITS } from "../modules/collab/limits.js";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { useEngineA } from "./helpers/engineA.js";
+
+useEngineA();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");

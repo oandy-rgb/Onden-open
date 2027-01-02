@@ -51,7 +51,7 @@ function rowFields(fields: NewTaskFields): Partial<NodeTask> {
 }
 
 /** A patch as the task row holds it, on this workspace's clock (lib/pendingTaskProjection, which also lays queued edits over every copy). */
-export function rowChanges(changes: TaskPatch, previous?: Pick<NodeTask, "when_date" | "due_date" | "time" | "remind_at">): Partial<NodeTask> {
+export function rowChanges(changes: TaskPatch, previous?: Pick<NodeTask, "when_date" | "due_date" | "time" | "until" | "times" | "remind_at">): Partial<NodeTask> {
   return taskRowChanges(changes, previous, workspaceDayStartHour());
 }
 
@@ -106,6 +106,10 @@ export function makeTaskWriter(ctx: DataCtx) {
   /** `lineBox`: pressed on the box of the task's note line (lib/embedTasks.ts). */
   async function patch(id: string, changes: TaskPatch, snapshot?: NodeTask, { lineBox = false }: { lineBox?: boolean } = {}) {
     if (snapshot && !ctx.data.tasks.some((task) => task.id === id)) ctx.setData((state) => ({ ...state, tasks: [...state.tasks, snapshot] }));
+    if (changes.times || (ctx.data.tasks.find((task) => task.id === id)?.times && [changes.when_date, changes.time, changes.until].some((value) => value !== undefined))) {
+      const { withShownSpans } = await import("./taskSpanChange");
+      changes = withShownSpans(changes, ctx.data.tasks.find((task) => task.id === id));
+    }
     const previous = ctx.data.tasks.find((task) => task.id === id);
     const local = rowChanges(changes, previous);
     const settle = optimisticFields<Partial<NodeTask>>(`task:${id}`, previous ?? {}, local);

@@ -6,13 +6,15 @@
 // Rules this file keeps (docs/architecture/realtime-collab.md):
 //  - the room's updates are taken one at a time and, while an IME is composing, not at all: they wait, and are taken the moment
 //    the composition ends, so a remote edit never breaks a phrase half-typed;
-//  - the editor never goes on alone after a break it cannot mend: a few seconds without the room, a refusal, a version the room
-//    cannot place, or a closed room ends the session and the text goes back to ordinary saving and merging;
+//  - the editor never goes on alone after a break it cannot mend: a refusal, a version the room cannot place, or a closed room ends
+//    the session and the text goes back to ordinary saving and merging. A lost connection is not such a break where the engine
+//    stays through it: the room is asked again until it answers (`reconnect`). Otherwise a few seconds without it ends the session;
 //  - leaving does not strand typing: what the room has not stored is waited for, and only if that fails is it saved the ordinary way.
 
 import { ChangeSet, type Extension, Text, Transaction } from "@codemirror/state";
 import { changedSpan } from "../../lib/changedSpan";
 import type { LiveEdit } from "@onden/markdown/replay";
+import { TYPING_MAX_UPDATES } from "@onden/markdown/contract";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { composingEnded, composingField, trackComposing } from "../../lib/editorComposing";
@@ -52,7 +54,7 @@ type CollabTiming = {
   /** A batch the room has not given back is sent again after this long (same key: the room takes it once). */
   resendMs: number;
   cursorMs: number;
-  /** No room for this long (stream down, or sends failing) ends the session. */
+  /** No room for this long (stream down, or sends failing): the room is asked again, or the session ends. */
   troubleMs: number;
   /** No frame at all for this long (the room sends a heartbeat every 15 s) means the stream is dead: open it again. */
   silenceMs: number;
@@ -68,13 +70,29 @@ type CollabOptions = {
   hold: (noteId: string) => CollabHold | null;
   /** The people in the room besides this editor: a name and a colour slot each, one entry per person. */
   onOthers: (others: { name: string; slot: number }[]) => void;
-  onEnd: (reason: EndReason) => void;
+  /** `mayRejoin` false: a page with its own copy of the note, whose room writes start from the ordinary save: it joins again only when
+   *  the note is opened again. */
+  onEnd: (reason: EndReason, mayRejoin: boolean) => void;
   timing?: Partial<CollabTiming>;
 };
 
 type StartResult = "joined" | "raced" | "unavailable";
 
 const SEND_RETRY_MS = [500, 1000, 2000, 2000];
+/** This many tries in a row against a server that answers (a stream that brought nothing, typing that did not get through), and it
+ *  is taken that the room cannot be had here. */
+const FRUITLESS_TRIES = 3;
+
+/** What one request carries of a list of updates, from `from` on. */
+const batchAt = (updates: readonly unknown[], from = 0, size = TYPING_MAX_UPDATES): unknown[] => updates.slice(from, from + size);
+
+const endFor = (why: "behind" | "refused" | "gone"): "behind" | "refused" => (why === "behind" ? "behind" : "refused");
+
+/** After a session of this note ended for `reason`: how long to wait before joining again, or null to leave the note to ordinary saving.
+ *  `tries`: how many times in a row that has been done. Only what a new join can mend: the room was lost, not the person's right to it. */
+export function rejoinDelay(reason: EndReason, tries: number): number | null {
+  return reason === "behind" || reason === "connection" ? [1000, 2000, 5000, 10_000, 30_000][tries] ?? null : null;
+}
 
 /** Notes this page is still handing back to their room (stop). The next visit to one waits: the draft is held until then. */
 const departures = new Map<string, Promise<unknown>>();
@@ -119,6 +137,11 @@ export class CollabSession {
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private streamOk = true;
   private sendOk = true;
+  /** Streams opened anew since the last frame, and times the server answered while typing still did not get through. */
+  private reopened = 0;
+  private unsent = 0;
+  /** The connection has been gone for `troubleMs`: the others are not shown until it is back. */
+  private away = false;
   private lastFrameAt = 0;
   private storedWaiters: Array<(stored: boolean) => void> = [];
   /** While live: those waiting for this person's own words (settle), asked again whenever the status is. */
@@ -150,7 +173,8 @@ export class CollabSession {
     let engine: CollabClientEngine;
     try { engine = await clientEngineFor(joined.engine); } catch { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
     if (this.phase !== "starting") { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
-    if (view.state.doc.toString() !== before) { this.o.transport.leave(this.o.noteId, joined.client_id); return "raced"; }
+    // (a word being composed counts as typing too: the room's text must not be put under it)
+    if (view.state.doc.toString() !== before || view.composing) { this.o.transport.leave(this.o.noteId, joined.client_id); return "raced"; }
     const hold = this.o.hold(this.o.noteId);
     if (!hold) { this.o.transport.leave(this.o.noteId, joined.client_id); return "unavailable"; }
 
@@ -251,6 +275,7 @@ export class CollabSession {
 
   private onFrame(frame: CollabFrame): void {
     this.lastFrameAt = Date.now();
+    this.reopened = 0;
     if (this.phase === "handoff") { this.handoffFrame(frame); return; }
     if (this.phase !== "live") return;
     // Answered at once, composing or not: it is how the room knows this page is still here, and a timer of a page in the background would be late.
@@ -333,6 +358,7 @@ export class CollabSession {
   }
 
   private publishOthers(): void {
+    if (this.away) { this.o.onOthers([]); return; }
     const seen = new Set<string>();
     const others: { name: string; slot: number }[] = [];
     for (const p of this.participants.values()) {
@@ -367,14 +393,17 @@ export class CollabSession {
 
   private async transmit(now = false): Promise<void> {
     if (this.phase !== "live" || this.sending || !this.canEdit) return;
+    // (while the room cannot be reached only `reconnect` asks: what is typed is sent once it answers. `now`: the page is being hidden or left)
+    if (this.away && !now) return;
     const view = this.view!;
     let pending = this.engine.unconfirmed(view.state);
     // What an IME is still composing is not text yet (the phrase may change or be thrown away): only what was typed before it began
     // goes out, and the rest when the composition ends. Leaving (`now`) sends it as it stands.
     if (pending && !now && this.settledCount !== null) pending = this.settledCount > 0 ? pending.slice(0, this.settledCount) : null;
     if (!pending) return;
+    const batch = batchAt(pending);
     const base = this.engine.confirmedVersion(view.state);
-    const again = this.lastSent && this.lastSent.base === base && this.lastSent.count === pending.length ? this.lastSent : null;
+    const again = this.lastSent && this.lastSent.base === base && this.lastSent.count === batch.length ? this.lastSent : null;
     if (again && !now && Date.now() - again.at < this.timing.resendMs) {
       // Already sent and the room's copy has not come back yet: give it time before sending again.
       this.scheduleSend(this.timing.resendMs - (Date.now() - again.at));
@@ -386,9 +415,10 @@ export class CollabSession {
     this.hold?.keepNow();
     this.sending = true;
     try {
-      await this.o.transport.send(this.o.noteId, this.clientId, base, [...pending], key, now ? { keepalive: true } : undefined);
-      this.lastSent = { base, count: pending.length, key, at: Date.now() };
+      await this.o.transport.send(this.o.noteId, this.clientId, base, batch, key, now ? { keepalive: true } : undefined);
+      this.lastSent = { base, count: batch.length, key, at: Date.now() };
       this.sendOk = true;
+      this.unsent = 0;
       this.updateTrouble();
     } catch (error) {
       this.sending = false;
@@ -399,7 +429,7 @@ export class CollabSession {
         this.scheduleSend(1000);
       } else {
         // 404: the server no longer shows this person the note (taken off it, or it is in the trash): the same words as a refusal.
-        this.end(why === "refused" || why === "gone" ? "refused" : "behind");
+        this.end(endFor(why));
       }
       return;
     }
@@ -510,12 +540,14 @@ export class CollabSession {
     for (const wake of this.storedWaiters.splice(0)) wake(stored);
   }
 
-  /** unsaved: something of this editor's is not in the room yet. saving: the room has all the editor shows, the note does not. saved: the note has it. */
+  /** unsaved: something of this editor's is not in the room yet. saving: the room has all the editor shows, the note does not. queued: either, and
+   *  the room cannot be reached. saved: the note has it. */
   private refreshStatus(): void {
     if (this.phase !== "live") return;
     const view = this.view;
     if (!view || !this.hold) return;
-    const status = this.engine.unconfirmed(view.state) ? "unsaved" : !this.noteHolds(this.engine.confirmedVersion(view.state)) ? "saving" : "saved";
+    const unsent = !!this.engine.unconfirmed(view.state);
+    const status = !unsent && this.noteHolds(this.engine.confirmedVersion(view.state)) ? "saved" : this.away ? "queued" : unsent ? "unsaved" : "saving";
     this.hold.status(status);
     const all = status === "saved" && !this.recovery;
     this.hold.keep(all ? null : () => (this.phase === "live" ? this.leftover() : null));
@@ -536,25 +568,69 @@ export class CollabSession {
 
   // ── trouble ──────────────────────────────────────────────────────────────
 
-  /** No room for troubleMs in a row ends the session: the text goes back to ordinary saving, which can queue it offline. */
+  /** No room for troubleMs in a row: asked for again (`reconnect`), or, where the engine or this page cannot wait, the session ends and
+   *  the text goes back to ordinary saving, which can queue it offline. */
   private updateTrouble(): void {
     if (this.phase !== "live") return;
     if (this.streamOk && this.sendOk) {
       if (this.troubleTimer) { clearTimeout(this.troubleTimer); this.troubleTimer = null; }
+      // (what was typed while away waits for this: the stream may come back by itself, with no `reconnect` to send it)
+      // The stream's silence is counted from here (`watch`).
+      if (this.away) { this.away = false; this.lastFrameAt = Date.now(); this.publishOthers(); this.refreshStatus(); this.scheduleSend(); }
     } else if (!this.troubleTimer) {
-      this.troubleTimer = setTimeout(() => this.end("connection"), this.timing.troubleMs);
+      this.troubleTimer = setTimeout(() => {
+        this.troubleTimer = null;
+        // (a device with its own copy of the note writes what is typed there, which only ordinary saving does)
+        if (!this.engine.staysThroughBreaks || this.ownCopy) { this.end("connection"); return; }
+        void this.reconnect();
+      }, this.timing.troubleMs);
     }
   }
 
-  /** A stream that has said nothing for silenceMs is dead even if the browser does not know: open it again. */
+  /** Whether the room still has this editor. While the server cannot be reached nothing changes: what is typed waits in the editor and in
+   *  the record on this device. A server that answers and no longer has it ends the session; one that does gets a new stream. */
+  private async reconnect(): Promise<void> {
+    if (!this.away) {
+      this.away = true;
+      this.view?.dispatch({ effects: setRemoteCursors.of([]) });
+      this.publishOthers();
+      this.refreshStatus();
+    }
+    try {
+      await this.o.transport.here(this.o.noteId, this.clientId);
+    } catch (error) {
+      if (this.phase !== "live") return;
+      const why = this.o.transport.failure(error);
+      if (why !== "offline") this.end(endFor(why));
+      else this.updateTrouble();
+      return;
+    }
+    if (this.phase !== "live") return;
+    // (sends that keep failing while this is answered: waiting longer brings nothing)
+    if (!this.sendOk && this.unsent++ >= FRUITLESS_TRIES) { this.end("connection"); return; }
+    this.sendOk = true;
+    if (!this.streamOk && !this.reopenStream()) return;
+    this.updateTrouble();
+    this.scheduleSend();
+  }
+
+  /** A new stream in place of one that broke or went silent. False: none has brought anything in too long, and the session has ended. */
+  private reopenStream(): boolean {
+    if (this.engine.staysThroughBreaks && this.reopened++ >= FRUITLESS_TRIES) { this.end("connection"); return false; }
+    this.openStream(this.engine.confirmedVersion(this.view!.state));
+    this.lastFrameAt = Date.now();
+    return true;
+  }
+
+  /** A stream that has said nothing for silenceMs is dead even if the browser does not know: open it again. One known to be down is
+   *  `updateTrouble`'s, however long the break: it says nothing of a server that answers. */
   private watch(): void {
     this.watchdog = setTimeout(() => {
       if (this.phase !== "live") return;
-      if (Date.now() - this.lastFrameAt > this.timing.silenceMs) {
+      if (this.streamOk && !this.away && Date.now() - this.lastFrameAt > this.timing.silenceMs) {
         this.streamOk = false;
         this.updateTrouble();
-        this.openStream(this.engine.confirmedVersion(this.view!.state));
-        this.lastFrameAt = Date.now();
+        if (!this.reopenStream()) return;
       }
       this.watch();
     }, Math.min(15_000, this.timing.silenceMs));
@@ -580,7 +656,7 @@ export class CollabSession {
     this.release(false, left);
     this.o.transport.leave(this.o.noteId, this.clientId);
     this.o.onOthers([]);
-    this.o.onEnd(reason);
+    this.o.onEnd(reason, !this.ownCopy);
   }
 
   /** After stop(): give the room what was typed last, wait until it says it stored it, then leave. If it cannot, the text is saved the ordinary way. */
@@ -589,14 +665,20 @@ export class CollabSession {
     // Frames the editor had not taken yet (an IME was composing) may carry its own confirmation.
     for (const frame of this.queue.splice(0)) this.handoffFrame(frame);
     if (this.phase !== "handoff") return;
-    if (last) {
+    // (a change that does not say what it was made on is placed by what came before it in its request: not split, a list too long is refused
+    // and its words saved the ordinary way)
+    const perRequest = this.engine.splits ? TYPING_MAX_UPDATES : last?.changes.length ?? 0;
+    let base = last?.base ?? 0;
+    for (let from = 0; last && from < last.changes.length; from += perRequest) {
       let reached = false;
       const key = t.newBatchKey();
       for (let attempt = 0; attempt <= SEND_RETRY_MS.length && !reached; attempt++) {
         if (this.phase !== "handoff") return;
         try {
           // A delayed echo may cover only an earlier batch. Wait for the version containing the whole final submission.
-          const result = await t.send(this.o.noteId, this.clientId, last.base, last.changes, key, { keepalive: true });
+          const result = await t.send(this.o.noteId, this.clientId, base, batchAt(last.changes, from, perRequest), key, { keepalive: true });
+          // (the room may not keep its updates since `last.base` until the last request)
+          base = result.version;
           this.leavingVersion = Math.max(this.leavingVersion, result.version);
           reached = true;
         }
@@ -635,7 +717,7 @@ export class CollabSession {
     this.o.transport.leave(this.o.noteId, this.clientId);
     this.release(stored, stored ? null : this.leftAtStop);
     this.o.onOthers([]);
-    this.o.onEnd("left");
+    this.o.onEnd("left", false);
   }
 }
 

@@ -22,6 +22,9 @@ import { random } from "./helpers/replayHistories.js";
 import { PROPS_RUNS, seedFrom } from "./helpers/propsConfig.js";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { useEngineA } from "./helpers/engineA.js";
+
+useEngineA();
 
 const isTestDb = isTestDatabase();
 afterAll(async () => { await pool.end(); });

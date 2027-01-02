@@ -25,6 +25,17 @@ const scroller = (height, inner, style = "") => `<div style="height:${height}px;
 const phonePage = (body, { left = 24, right = 12, heading = "", fade = "" } = {}) => `<style>:root{--ac-phone-gutter:24px} .phone-section-heading{font:600 13px sans-serif;color:#666;margin:0} ${fade ? ".phone-page-fade::after{content:'';display:block;height:20px;background:linear-gradient(transparent,#fff)}" : ""}</style>
   <div class="workspace-grid ${fade}"><header class="phone-page-head" style="display:flex;justify-content:space-between;height:52px;padding:0 ${right}px 0 ${left}px"><h1 class="phone-page-head__title" style="margin:0">閱讀</h1><div class="phone-page-head__tools"><button style="width:44px;height:44px;border:0;padding:0 12px"><svg width="20" height="20"></svg></button></div></header>${body}</div>`;
 const row = (left) => `<p style="margin:0;padding-left:${left}px">一件事</p>`;
+// A page whose save status turns 「存檔中…」 (wider) the first time the mouse reaches the button, and back a moment later, as the
+// browser app does when a write happens to land between R5's two measurements. `/api/browser-app/state` is answered by the page.
+const saving = (css = "") => `<style>${css}</style><div style="margin:20px"><p><span id="state">已存好</span> <span>旁邊的字</span></p><button>按鈕</button></div>
+  <script>
+    const save = { unsaved: false, lastSavedAt: 1 };
+    window.fetch = async () => ({ ok: true, json: async () => ({ ...save }) });
+    document.querySelector("button").addEventListener("mouseenter", () => {
+      save.unsaved = true; document.getElementById("state").textContent = "存檔中…………";
+      setTimeout(() => { save.unsaved = false; save.lastSavedAt++; document.getElementById("state").textContent = "已存好"; }, 600);
+    }, { once: true });
+  </script>`;
 const CASES = [
   { rule: "R30", name: "手機：頂排、圖示、內容、分組標題都在共用的樣子", bad: false, vp: "mobile", html: phonePage(`<h3 class="phone-section-heading" style="padding-left:24px">今天</h3>${row(24)}${row(44)}`) },
   { rule: "R30", name: "手機：頂排第一個字在 16px", bad: true, vp: "mobile", html: phonePage(row(24), { left: 16 }) },
@@ -125,6 +136,9 @@ const CASES = [
     html: `<style>.meta{width:220px;white-space:normal} .meta button{white-space:nowrap}.meta:hover button.t{white-space:normal;width:20px;display:inline-block}</style><div style="margin:20px"><h2>標題</h2><div class="meta"><button class="t">標籤按鈕</button> <span>修改</span></div><p>內文往下推</p></div>` },
   { rule: "R5", name: "量測前延遲載入的內容不算滑鼠移入造成的位移", bad: false, vp: "desktop",
     html: `<div style="margin:20px"><button>按鈕</button><p>內文</p></div><script>setTimeout(() => { document.querySelector("p").style.marginTop = "80px"; }, 80);</script>` },
+  { rule: "R5", name: "量的那一刻剛好在存檔，狀態字變寬：和滑鼠無關", bad: false, vp: "desktop", html: saving() },
+  { rule: "R5", name: "存檔的同時 hover 也真的推動內容：照報", bad: true, vp: "desktop",
+    html: saving("button:hover{display:block;margin-top:20px}") },
   { rule: "R5", name: "hover 只變色、版面不動", bad: false, vp: "desktop",
     html: `<style>button:hover{background:#fcc}</style><div style="margin:20px"><h2>標題</h2><button>按鈕</button><p>內文</p></div>` },
   { rule: "R11", screen: "split-note-equal", name: "頁首按鈕仍有寬度，點擊卻被另一欄攔走", bad: true, vp: "desktop",

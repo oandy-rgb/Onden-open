@@ -160,7 +160,7 @@ describe.skipIf(!isTestDatabase())("a Markdown export carries, or names, everyth
   });
   it("a PDF drawing from before page units is drawn", () => expect(pictures("OldPdf")).toContain("<path d="));
   it("what is left out is named", () => {
-    expect(report()).toContain("筆記內任務的日期、時間、提醒與重複：1 個任務");
+    expect(report()).toContain("筆記內任務的日期、時間、提醒與重複（以及排了好幾段時間的任務）：1 個任務");
     expect(report()).toContain("PDF 上的文字或區塊劃線：1 篇");
     expect(report()).toContain("釘選與顏色：1 篇");
     expect(report()).toContain("每週上課時段：1 篇");

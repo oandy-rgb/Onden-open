@@ -163,15 +163,6 @@ const task = (over: Partial<TaskItem> = {}): TaskItem => ({
 const noActions = (change: (t: TaskItem, c: unknown) => void) => ({ change, complete() {}, openNote() {}, openBody() {}, remove() {}, drop() {} });
 
 describe("the places that used a native date input save the same values", () => {
-  it("TaskSheet: a picked day becomes when_date, a deadline day becomes deadline", async () => {
-    const change = vi.fn();
-    render(<TaskSheet task={task()} today={TODAY} notes={[]} actions={noActions(change)} onClose={() => {}} />);
-    await userEvent.click(screen.getAllByRole("button", { name: "Pick a date…" })[0]!);
-    await userEvent.click(screen.getByRole("button", { name: "Next month" }));
-    await userEvent.click(cell("2026-11-12"));
-    expect(change).toHaveBeenLastCalledWith(expect.anything(), { when_date: "2026-11-12", evening: false, someday: false });
-  });
-
   it("TaskSheet: a deadline day and a reminder (day + clock) are saved as YYYY-MM-DD and YYYY-MM-DDTHH:MM", async () => {
     const change = vi.fn();
     render(<TaskSheet task={task({ whenDate: "2026-11-02" })} today={TODAY} notes={[]} actions={noActions(change)} onClose={() => {}} />);

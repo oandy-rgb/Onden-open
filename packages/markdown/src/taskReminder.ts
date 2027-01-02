@@ -14,6 +14,7 @@
 // (a set on the device, a table on the server), keyed by `reminderKey`.
 
 import { addDays, daysBetween } from "./calendar.js";
+import { decodeTaskSpans, leadSpan, type PlannedSpan } from "./taskSpans.js";
 
 /** A moment older than this was not missed in passing: only the late list says it. */
 export const REMIND_CATCH_UP_MS = 12 * 3_600_000;
@@ -28,7 +29,11 @@ export type ReminderFields = {
   /** HH:MM it starts, on the day `due_date`. */
   time?: string | null;
   due_date?: string | null;
+  /** HH:MM it ends. */
+  until?: string | null;
   status?: string | null;
+  /** The list of its times (taskSpans.ts), when it has one. */
+  times?: string | null;
 };
 
 export type ReminderMoment = { text: string; instant: boolean };
@@ -51,6 +56,24 @@ export function reminderMoment(task: ReminderFields, dayStartHour = 0): Reminder
     return { text: `${calendarDay}T${task.time}`, instant: false };
   }
   return null;
+}
+
+/** Every moment a task is to be reminded. One time: reminderMoment. Several (taskSpans.ts): each start, or the same
+ *  lead before each; a reminder set to an exact moment stays the only one. */
+export function reminderMoments(task: ReminderFields, dayStartHour = 0): ReminderMoment[] {
+  const spans = decodeTaskSpans(task.times);
+  const one = (fields: ReminderFields) => {
+    const moment = reminderMoment(fields, dayStartHour);
+    return moment ? [moment] : [];
+  };
+  if (!spans) return one(task);
+  const remindAt = task.remind_at ?? null;
+  const anchor = leadSpan(spans, remindAt, dayStartHour);
+  if (remindAt && !anchor) return one(task);
+  return spans.flatMap((span: PlannedSpan) => (span.date && span.start ? one({
+    ...task, due_date: span.date, time: span.start,
+    remind_at: anchor && reminderAfterMove(remindAt, { when: anchor.date!, time: anchor.start! }, { when: span.date, time: span.start }, dayStartHour),
+  }) : []));
 }
 
 /** The same moment is the same key on every device and on the server; it is also
@@ -80,10 +103,13 @@ export function reminderAgoMs(moment: ReminderMoment, now: ReminderNow): number 
  *  window. Null otherwise. Pure: `now` is given. */
 export function dueReminderMoment(task: ReminderFields, now: ReminderNow): ReminderMoment | null {
   if (task.status != null && !reminderStatusOpen(task.status)) return null;
-  const moment = reminderMoment(task, now.dayStartHour);
-  if (!moment) return null;
-  const ago = reminderAgoMs(moment, now);
-  return ago >= 0 && ago <= REMIND_CATCH_UP_MS ? moment : null;
+  let due: ReminderMoment | null = null;
+  let since = Infinity;
+  for (const moment of reminderMoments(task, now.dayStartHour)) {
+    const ago = reminderAgoMs(moment, now);
+    if (ago >= 0 && ago <= REMIND_CATCH_UP_MS && ago < since) { due = moment; since = ago; }
+  }
+  return due;
 }
 
 /** Where a task sits: the day it is to be done and the clock time it starts. */
@@ -106,6 +132,16 @@ function dayMinutes(time: string, dayStartHour: number): number {
   return minutesOf(time) + (Number.parseInt(time, 10) < dayStartHour ? MINUTES_PER_DAY : 0);
 }
 
+/** Whether the reminder says "so long before it starts" (a wall-clock time at or before the start, within the start's
+ *  workspace day, not the 9:00 morning preset): such a reminder follows its task, and holds for each of its times. An
+ *  exact moment does not. */
+export function isLeadReminder(remindAt: string, start: ReminderPlacement, dayStartHour = 0): boolean {
+  const wall = WALL_REMINDER.exec(remindAt);
+  if (!wall || start.when === null || start.time === null || wall[2] === MORNING_REMINDER) return false;
+  const remindMin = daysBetween(start.when, wall[1]!) * MINUTES_PER_DAY + minutesOf(wall[2]!);
+  return remindMin >= dayStartHour * 60 && remindMin <= dayMinutes(start.time, dayStartHour);
+}
+
 /** The reminder after its task was moved, the one rule for the app and the server.
  *
  *  A reminder written as the workspace's wall clock goes with the task:
@@ -122,11 +158,9 @@ export function reminderAfterMove(remindAt: string | null, before: ReminderPlace
   let day = wall[1]!;
   let clock = wall[2]!;
   const seconds = wall[3] ?? "";
-  const dayStartMin = dayStartHour * 60;
   // The reminder's minute counted from its start day's calendar midnight.
   const remindMin = before.when !== null ? daysBetween(before.when, day) * MINUTES_PER_DAY + minutesOf(clock) : NaN;
-  const startedOnItsDay = before.when !== null && before.time !== null && clock !== MORNING_REMINDER
-    && remindMin >= dayStartMin && remindMin <= dayMinutes(before.time, dayStartHour);
+  const startedOnItsDay = isLeadReminder(remindAt, before, dayStartHour);
   if (before.when !== null && after.when !== null && before.when !== after.when) day = addDays(day, daysBetween(before.when, after.when));
   if (startedOnItsDay && before.time !== null && after.time !== null && before.time !== after.time) {
     const moved = remindMin + dayMinutes(after.time, dayStartHour) - dayMinutes(before.time, dayStartHour);

@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { addToast, useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
 import { useTasksEnabled } from "../../hooks/useModuleFilter";
@@ -14,6 +14,8 @@ import { loadShortcutsCheatsheet, loadTimeZoneAsk } from "../lateShell";
 import ToastStack from "../ToastStack";
 import { useTextStyleSheet } from "../../lib/textStyleRequest";
 import { useStopKeepingRequest } from "../../lib/stopKeepingRequest";
+import type { HandoffScreen } from "../../lib/ownCopyHandoff";
+import { hostKind } from "../../lib/hostCapabilities";
 
 // Self-managed overlays nobody needs at first paint (components/lateShell.ts).
 const ShortcutsCheatsheet = lazyWithReload(loadShortcutsCheatsheet, { floats: true });
@@ -23,6 +25,7 @@ import type { CreateSheetRequest } from "../CreateSheet";
 const SettingsModal = lazyWithReload(() => import("../../settings/SettingsModal"), { floats: true });
 const NoteTextStyleSheet = lazyWithReload(() => import("../../settings/NoteTextStyleSheet"), { floats: true });
 const StopKeepingDialog = lazyWithReload(() => import("../../settings/StopKeepingCopy"), { floats: true });
+const OwnCopyHandoffCover = lazyWithReload(() => import("../../settings/OwnCopyHandoffCover"), { floats: true });
 // Not on the first screen: fetched when the palette first opens (and warmed for offline by lib/offlineWarmup.ts).
 const PaletteHost = lazyWithReload(() => import("./PaletteHost"), { floats: true });
 
@@ -44,11 +47,26 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
+/** On a server page: this browser is changing to keeping its own copy (lib/ownCopyServerPage.ts). Fetched after the page is up, and while
+ *  there is still a network to fetch it over. */
+function useOwnCopyHandoff(): { screen: HandoffScreen; close: () => void } {
+  const [screen, setScreen] = useState<HandoffScreen>({ kind: "none" });
+  useEffect(() => {
+    if (hostKind() !== "server") return;
+    let stop: (() => void) | undefined;
+    let over = false;
+    void import("../../lib/ownCopyServerPage").then((page) => { if (!over) stop = page.watchOwnCopyChange(setScreen); }, () => undefined);
+    return () => { over = true; stop?.(); };
+  }, []);
+  return { screen, close: () => setScreen({ kind: "none" }) };
+}
+
 /** The shell's dialogs and floating layers, shown over every mode. */
 export default function WorkspaceOverlays({ palette, settings, sharedDraft, openCapture, create, onOpenTag, onOpenNote, refresh }: Props) {
   const online = useOnline();
   const textStyle = useTextStyleSheet();
   const stopKeeping = useStopKeepingRequest();
+  const handoff = useOwnCopyHandoff();
   const tasksOn = useTasksEnabled();
   const nodes = useAllNodes();
   const tags = useTagRows();
@@ -116,6 +134,7 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
       )}
       {/* after Settings, so it stands over it; outside it, so it stays when Settings redraws */}
       {stopKeeping.hubUrl !== null && <Suspense fallback={null}><StopKeepingDialog hubUrl={stopKeeping.hubUrl} onClose={stopKeeping.close} /></Suspense>}
+      {handoff.screen.kind !== "none" && <Suspense fallback={null}><OwnCopyHandoffCover screen={handoff.screen} onClose={handoff.close} /></Suspense>}
     </MissingPartsAsToast>
   );
 }

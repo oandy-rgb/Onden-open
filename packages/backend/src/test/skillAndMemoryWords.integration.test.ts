@@ -14,7 +14,7 @@ import { listMemories, MEMORY_CHARS, MEMORY_MAX } from "../services/noteMemories
 import { updateNode } from "../services/nodeUpdate.js";
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
 import { seedQ } from "./helpers/seedQ.js";
-import { setModulesOn } from "./helpers/setModulesOn.js";
+import { turnModuleOn } from "./helpers/setModulesOn.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
@@ -23,7 +23,8 @@ afterAll(async () => { await pool.end(); });
 
 async function world(label: string) {
   const w = await agentWorld(label);
-  await setModulesOn(w.ws, ["skills", "ai"]);
+  // Only turned on: the workspace is shared, and a module this file turned off stayed off for the next file.
+  for (const id of ["skills", "ai"]) await turnModuleOn(w.ws, id);
   const code = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
   const ai = async () => (await resolveBearerActor(code.plaintext, w.ws))!;
   const run = async (name: string, args: unknown) => callTool(name, args, { actor: await ai(), workspaceId: w.ws });

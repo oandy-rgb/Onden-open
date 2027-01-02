@@ -27,6 +27,8 @@
 /* Settings › My devices (MyDevicesSetting.tsx): one line per device, its icon, name and mark. A joined computer's line also says where it stands and has its
    buttons, which wrap under the words when the row is narrow (a phone). */
 .my-devices { display: flex; flex-direction: column; gap: var(--ac-space-4); margin: 0; padding: 0; list-style: none; }
+/* the two groups under the server: how each device keeps the notes */
+.my-devices-group { color: var(--ac-ink-2); font-size: var(--ac-fs-small); }
 .my-devices-item { display: flex; flex-wrap: wrap; gap: var(--ac-space-4) var(--ac-space-5); align-items: center; justify-content: space-between; }
 .my-devices-row { display: flex; align-items: center; gap: var(--ac-space-4); width: 100%; min-width: 0; padding-block: var(--ac-space-2); line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
 /* under a person in 空間與成員 the rows line up with a computer's row, which is a button with its own padding (.sm-device-main) */

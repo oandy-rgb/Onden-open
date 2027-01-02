@@ -172,7 +172,7 @@ export type LinePlace = { afterRef: string; indent?: string } | { underRef: stri
  *  Refuses 404 `block_not_found` when `place` names a block the note no longer has. */
 export async function writeTaskLine(opts: {
   workspaceId: string; actor: ActorCtx; noteId: string; taskId: string;
-  task: { title: string; status: string; time: string | null; until: string | null };
+  task: { title: string; status: string; time: string | null; until: string | null; times?: string | null };
   place: LinePlace;
   /** Blank lines the line had directly above and below it (blankAround): the text around it comes back as it was. Absent: placing a task, the usual spacing. */
   blank?: { above: number; below: number };
@@ -200,7 +200,7 @@ export async function writeTaskLine(opts: {
   const parent = underRef !== null ? anchoredBlocks(body, anchors).find((b) => b.id === underRef) : null;
   if (underRef !== null && !parent) throw new TaskUpdateRefusal(404, "block_not_found");
   const box = task.status === "done" ? "x" : " ";
-  const lineText = `- [${box}] ${withLineTime(lineTitle(task.title), task.time, task.until)} ${await marksOfNewLine(workspaceId, opts.marks)}`;
+  const lineText = `- [${box}] ${withLineTime(lineTitle(task.title), task.times ? null : task.time, task.until)} ${await marksOfNewLine(workspaceId, opts.marks)}`;
   // The line's block gets the anchor `ref` as the note is saved (adoptAnchors): the task is adopted for it by that id.
   let prefix: string; // everything up to where the line's text starts
   let markdown: string;
@@ -246,13 +246,13 @@ async function marksOfNewLine(workspaceId: string, held: string | undefined): Pr
   return block && lineIsTask({ checkbox: true, tags: block.tags, functions: block.functions }, words, true) ? held! : functionWord("task");
 }
 
-type TaskNode = { parent_id: string | null; space_id: string | null; title: string; status: string; time: string | null; until: string | null };
+type TaskNode = { parent_id: string | null; space_id: string | null; title: string; status: string; time: string | null; until: string | null; times: string | null };
 
 async function lockTask(workspaceId: string, actor: ActorCtx, id: string): Promise<TaskNode & { row: TaskRow }> {
   const row = await taskRowById(workspaceId, id);
   if (!row || !(await canReadNode(actor, id))) throw new TaskUpdateRefusal(404, "task not found");
   await q(`SELECT 1 FROM content_nodes WHERE id = $1 FOR UPDATE`, [id]);
-  return { row, parent_id: row.node_id, space_id: row.space_id, title: row.title, status: row.status, time: row.time, until: row.until };
+  return { row, parent_id: row.node_id, space_id: row.space_id, title: row.title, status: row.status, time: row.time, until: row.until, times: row.times };
 }
 
 /** Put standalone task `id` into note `input.note_id`. Returns the task row

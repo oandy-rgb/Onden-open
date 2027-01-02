@@ -2,7 +2,8 @@
 // it. Loaded with the draft and not at boot, as the record (typingRecord.ts) and the sender (typingSender.ts) it brings are.
 
 import { hostCan } from "../hostCapabilities";
-import { lines, type Editor, type TypingCore } from "./draftTyping";
+import type { Editor, TypingCore } from "./draftTyping";
+import { lines } from "./typingDue";
 import { leavingBeforeOpen, openTyping, unsentScreens } from "./typingRecord";
 import { typingSender, type TypingOutcome } from "./typingSender";
 import { flushPendingWrites, queueTypingDue } from "./writeQueue";

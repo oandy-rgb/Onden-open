@@ -16,7 +16,7 @@ import { db } from "../../dbKysely.js";
 import { sqlDayStart } from "../../localDay.js";
 
 /** The ui_context of the saves that are a system tidy (systemTidies.ts): History lists them once per pass, not as edits. */
-export const SYSTEM_TIDY_CONTEXTS = ["system.block_id_migration", "system.block_id_revert"] as const;
+export const SYSTEM_TIDY_CONTEXTS = ["system.block_id_migration", "system.block_id_revert", "system.function_word_rewrite"] as const;
 
 const BODY_EVENT_TYPES = ["NODE_CREATED", "NODE_UPDATED", "NODE_RESTORED"] as const;
 

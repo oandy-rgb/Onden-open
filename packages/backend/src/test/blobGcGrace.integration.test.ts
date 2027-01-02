@@ -14,6 +14,7 @@ import { putBlob } from "../services/blobs.js";
 import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
 import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { pruneEvents } from "../db.js";
+import { BLOB_UNREFERENCED_SQL, referencedBlobs, INK_MANIFEST_UNREFERENCED_SQL } from "../services/contentReferences.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -28,6 +29,34 @@ describe.skipIf(!isTestDb)("blob GC grace (DB)", () => {
     await collectOrphanBlobs();
     expect(await exists(fresh)).toBe(true);
     expect(await exists(old)).toBe(false);
+  });
+
+  // (as a subplan the events are read once per blob: with a few thousand of each, the clean-up ran into the statement's time limit)
+  it.each([["blobs", "blobs b", BLOB_UNREFERENCED_SQL], ["big drawings", "ink_manifests m", INK_MANIFEST_UNREFERENCED_SQL]])(
+    "reads every place that can name one of the %s once, not once for each", async (_kind, from, unreferenced) => {
+      const plan = (await q<{ "QUERY PLAN": string }>(`EXPLAIN SELECT 1 FROM ${from} WHERE ${unreferenced}`)).rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("domain_events");
+      expect(plan).not.toContain("SubPlan");
+    });
+
+  // (the same for a permanent delete, which asks about every saved version of a note: a note saved a few hundred times could not be deleted)
+  it("asking which of many blobs are still named reads each place once", async () => {
+    const hashes = [await putBlob(`kept ${randomUUID()}`), ...Array.from({ length: 300 }, () => sha256Hex(randomUUID()))];
+    const ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Named blobs', $1) RETURNING id`, [randomUUID()])).rows[0]!.id;
+    await q(`INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id, payload)
+             VALUES ($1, 'user', 'u', 'NODE_UPDATED', 'node', $2, $3)`, [ws, randomUUID(), JSON.stringify({ overridden_value_ref: hashes[0] })]);
+    // (over a handful of events the planner reads them once either way)
+    await q(`INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id, payload)
+             SELECT $1, 'user', 'u', 'NODE_UPDATED', 'node', gen_random_uuid(), jsonb_build_object('body_hash', i::text) FROM generate_series(1, 5000) i`, [ws]);
+    await withTransaction(async () => {
+      const reads = async () => Number((await q<{ n: string }>(
+        `SELECT coalesce(seq_scan, 0) + coalesce(idx_scan, 0) AS n FROM pg_stat_xact_user_tables WHERE relname = 'domain_events'`)).rows[0]!.n);
+      const before = await reads();
+      expect([...await referencedBlobs([...hashes, hashes[0]!])]).toEqual([hashes[0]]);
+      const read = await reads() - before;
+      expect(read, "the events were read").toBeGreaterThan(0);
+      expect(read, "not once for each blob").toBeLessThan(hashes.length / 10);
+    });
   });
 
   it("putting an old orphan again (a new write with the same body) refreshes it, so the GC spares it", async () => {

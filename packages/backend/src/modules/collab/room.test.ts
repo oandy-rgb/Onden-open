@@ -85,6 +85,25 @@ describe("what a saved frame says a record of typing may start at", () => {
   });
 });
 
+describe("what a joiner is told while typing waits to be stored", () => {
+  beforeEach(() => { kind = "eg-walker"; collabWork.clear(); });
+
+  it("where a record may start, in a field apart from `typing`, which says the note holds the text", async () => {
+    const note = fakeNote("one\n");
+    const room = roomOf(note);
+    const join = (name: string) => room.join({ actorId: name, name, tokenId: undefined }, true, () => {});
+    const ann = join("ann").member.client_id;
+    room.submit(ann, 0, [sent(room, ann, ChangeSet.of({ from: 0, insert: "A" }, 4))]);
+    const early = join("bo");
+    expect(early.typing).toBeUndefined();
+    expect((early.typing_unstored!.start as { base: string }).base).toBe("one\n");
+    await room.flush();
+    const late = join("cy");
+    expect(late.typing_unstored).toBeUndefined();
+    expect(late.typing).toBeDefined();
+  });
+});
+
 describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
   beforeEach(() => { kind = of; });
 

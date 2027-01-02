@@ -192,7 +192,7 @@ export class Room {
 
   // ── members ──────────────────────────────────────────────────────────────
 
-  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown; typing?: CollabJoin["typing"] } {
+  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown; typing?: CollabJoin["typing"]; typing_unstored?: CollabJoin["typing_unstored"] } {
     this.assertOpen();
     const full = () => this.members.size >= ROOM_LIMITS.members || this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom;
     if (full()) this.removeGoneEditorOf(person);
@@ -212,12 +212,12 @@ export class Room {
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
     const history = this.engine.history();
     const typing = canEdit ? this.typingState() : undefined;
-    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}), ...(typing ? { typing } : {}) };
+    const stored = this.segments.length === 0 && this.text === this.savedText;
+    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}), ...(typing ? (stored ? { typing } : { typing_unstored: typing }) : {}) };
   }
 
-  /** What a joiner is told of the typing behind its text; undefined while that text is not one the note holds (rooms.ts stores first). */
+  /** What a joiner is told of the typing behind its text. `start` begins at a text the note holds, whether or not all of it is stored. */
   private typingState(): CollabJoin["typing"] {
-    if (this.segments.length > 0 || this.text !== this.savedText) return undefined;
     const start = this.engine.typing?.kept();
     if (!start) return undefined;
     // (every editor this room has named, the joiner with them: one that types later than the joiner's history still has its day known to it)

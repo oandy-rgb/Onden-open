@@ -2636,7 +2636,7 @@ await recordMediaFile({ workspaceId: "ws", filename: "0123456789abcdef0123456789
 
 ### 要判斷 blob、大手寫的舊值或媒體檔還有沒有東西指到（清理、永久刪除、孤兒回報）
 
-- 入口：`backend/src/services/contentReferences.ts`（`referencedBlobs`、`mediaStillNamed`、`orphanMediaReport`、`BLOB_REFERENCED_SQL`、`INK_MANIFEST_REFERENCED_SQL`）　項目 `be-content-references`
+- 入口：`backend/src/services/contentReferences.ts`（`referencedBlobs`、`mediaStillNamed`、`orphanMediaReport`、`BLOB_UNREFERENCED_SQL`、`INK_MANIFEST_UNREFERENCED_SQL`）　項目 `be-content-references`
 - 寫法：`import { mediaStillNamed } from "./services/contentReferences.js";
 const kept = await mediaStillNamed("ws", ["0123456789abcdef0123456789abcdef.png"], { notes: ["note-being-deleted"] });`
 - 取代：在清理或永久刪除的程式裡各自列一遍「事件的哪幾個欄位、哪些筆記欄位會指到內容」

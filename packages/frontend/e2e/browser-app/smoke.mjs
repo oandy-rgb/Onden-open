@@ -72,12 +72,23 @@ const logs = [];
 function watch(page, label = "") {
   const indent = (text) => text.split("\n").map((line) => `        ${line}`).join("\n");
   const where = label ? ` ${label}` : "";
+  /** Errors of a load that was cut off, if the page does go: until then they count like any other. */
+  const cutOff = [];
+  page.on("framenavigated", (frame) => {
+    if (frame !== page.mainFrame()) return;
+    for (const entry of cutOff.splice(0)) errors.splice(errors.indexOf(entry), 1);
+  });
   page.on("pageerror", (error) => {
     // Chromium's stack starts with the message; another engine's may hold only the call sites, so then both are kept.
     const said = String(error);
     const stack = error && typeof error === "object" && "stack" in error && typeof error.stack === "string" ? error.stack : "";
     const text = !stack ? said : stack.startsWith(said) ? stack : `${said}\n${stack}`;
-    errors.push(`${label ? `${label} ` : ""}${text}`);
+    // WebKit, of a page that is already gone: its offline copies were still being written.
+    if (/Cache API operation failed: Context is stopped/.test(said)) return;
+    const entry = `${label ? `${label} ` : ""}${text}`;
+    errors.push(entry);
+    // WebKit says this of a worker or a file whose loading is cut off because the page goes to another address.
+    if (/^(\w*Error: )?(Fetch API c|C)annot load http.* due to access control checks\./.test(said)) cutOff.push(entry);
     console.log(`ERROR  script error${where}:\n${indent(text)}`);
   });
   page.on("console", (message) => {
@@ -1031,7 +1042,7 @@ try {
         }
         db.close();
       }
-      return { files: files.sort(), records, databases, journalHoldsSession: journal, local: JSON.stringify(Object.entries(localStorage).sort()), caches: (await caches.keys()).sort(), cookie: document.cookie };
+      return { hasFiles, files: files.sort(), records, databases, journalHoldsSession: journal, local: JSON.stringify(Object.entries(localStorage).sort()), caches: (await caches.keys()).sort(), cookie: document.cookie };
     }, wantedStore === "indexeddb");
     const pdf = (text) => `%PDF-1.4\n% ${text}\n`;
     const writeThings = (page, stamp) => page.evaluate(async ({ stamp, pdfText }) => {
@@ -1063,7 +1074,8 @@ try {
     });
     check("(temporary) the ordinary session finished its own startup writes", settled);
     const before = previous;
-    check("(temporary) the ordinary session keeps a copy, a journal and a media folder to compare", (wantedStore === "indexeddb" ? before.records.some((r) => r.startsWith("onden-browser-app/")) : before.files.length > 0) && before.databases.length > 0, JSON.stringify({ files: before.files.length, records: before.records.length, databases: before.databases }));
+    // (an engine that gives this address no folders, as Playwright's WebKit does, keeps its copy as database records)
+    check("(temporary) the ordinary session keeps a copy, a journal and a media folder to compare", (before.hasFiles && wantedStore !== "indexeddb" ? before.files.length > 0 : before.records.some((r) => r.startsWith("onden-browser-app/"))) && before.databases.length > 0, JSON.stringify({ files: before.files.length, records: before.records.length, databases: before.databases }));
 
     // A temporary session in the same browser (the ordinary tab stays open: it holds the tab lock, which this one does not need).
     const stamp = String(Date.now());
@@ -1077,7 +1089,7 @@ try {
     check("(temporary) an empty workspace with one blank note", (await search(temp, "未命名")) === 1);
     check("(temporary) the page's storage is memory only", await temp.evaluate(async () => {
       localStorage.setItem("probe", "1"); sessionStorage.setItem("probe", "1");
-      return typeof indexedDB === "undefined" && typeof caches === "undefined" && navigator.storage.getDirectory === undefined && localStorage.getItem("probe") === "1";
+      return typeof indexedDB === "undefined" && typeof caches === "undefined" && navigator.storage?.getDirectory === undefined && localStorage.getItem("probe") === "1";
     }));
     check("(temporary) the app shows the sentence in the account menu", await (async () => { await openAccountMenu(temp); return temp.getByRole("button", { name: /不會留在這台電腦/ }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false); })());
     await temp.keyboard.press("Escape");

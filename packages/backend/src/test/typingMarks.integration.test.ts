@@ -1,5 +1,5 @@
 // Typing marks (spine/typingMarks.ts): what a note remembers of whose typing it took, so that a record of typing delivered later, twice or after a
-// restart, is not put in twice. Held here: a room's stores mark their versions (engine B), a save from outside that holds a room's waiting typing marks it,
+// restart, is not put in twice. Held here: a room's stores mark their versions (Eg-walker), a save from outside that holds a room's waiting typing marks it,
 // a joiner is told what is stored, old writers are forgotten without ever being answered "nothing taken", and the marks travel with the versions to
 // another node, also to one that keeps no earlier versions.
 //
@@ -44,7 +44,6 @@ describe.skipIf(!isTestDb)("typing marks of a note and its rooms", () => {
   const { join, submit, roomOf, closeAll, listen, stopListening } = collabRooms;
   let ws = "";
   let ann: ActorCtx, bo: ActorCtx;
-  const savedEngine = process.env.ONDEN_COLLAB_ENGINE;
   const newNote = async (markdown: string) => (await seedQ<{ id: string }>(
     `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content','Marked',$2,$3) RETURNING id::text`,
     [ws, randomUUID(), markdown])).rows[0]!.id;
@@ -52,7 +51,7 @@ describe.skipIf(!isTestDb)("typing marks of a note and its rooms", () => {
   const versionTexts = async (id: string) => (await q<{ content: string }>(
     `SELECT b.content FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = $1 AND v.unit = 'body'`, [id])).rows.map((r) => r.content);
   const enter = (who: ActorCtx, id: string) => join(who, ws, id, () => {}, { follows: ["eg-walker"], admit: null });
-  /** An engine-B editor: its `n`-th edit inserts `text` at `at`, on top of everything the room holds. */
+  /** An editor: its `n`-th edit inserts `text` at `at`, on top of everything the room holds. */
   const edit = async (who: ActorCtx, id: string, client: string, n: number, ops: [at: number, removed: number, text: string][]) => {
     collabWork.clear();
     const room = roomOf(ws, id)!;
@@ -64,7 +63,6 @@ describe.skipIf(!isTestDb)("typing marks of a note and its rooms", () => {
   const type = (who: ActorCtx, id: string, client: string, n: number, at: number, text: string) => edit(who, id, client, n, [[at, 0, text]]);
 
   beforeAll(async () => {
-    process.env.ONDEN_COLLAB_ENGINE = "eg-walker";
     ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Typing marks', $1) RETURNING id::text`, [randomUUID()])).rows[0]!.id;
     ann = await persistActor(ws, { id: "", name: "ann", role: "editor", type: "human" });
     bo = await persistActor(ws, { id: "", name: "bo", role: "editor", type: "human" });
@@ -76,7 +74,6 @@ describe.skipIf(!isTestDb)("typing marks of a note and its rooms", () => {
     stopListening();
     closeAll();
     await awaitAllDispatchers();
-    if (savedEngine === undefined) delete process.env.ONDEN_COLLAB_ENGINE; else process.env.ONDEN_COLLAB_ENGINE = savedEngine;
     await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [ws]);
     await deleteWorkspaceActors(ws);
   });

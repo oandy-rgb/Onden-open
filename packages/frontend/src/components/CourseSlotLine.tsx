@@ -12,6 +12,7 @@ import { SCHEDULE_ATTR, classNoteKey, decodeNoteSchedule } from "@onden/markdown
 import type { ContentNode } from "../lib/api";
 import { addToast, useHoldsNotes, useNoteIdMarked } from "../lib/appStore";
 import { noteWriter, writeErrors } from "../lib/data";
+import { writeInEditor } from "../lib/editorCaretStore";
 import { useT } from "../lib/i18n";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { nowDateTimeId } from "../lib/localDate";
@@ -45,9 +46,14 @@ export default function CourseSlotLine({ node, canEdit, onOpenNote }: {
 
   if (!schedule && !(canEdit && holdsNotes)) return null;
 
+  function writeIn(id: string) {
+    onOpenNote?.(id);
+    if (canEdit) writeInEditor(id);
+  }
+
   async function openClassNote() {
     if (!key || busy) return;
-    if (classNoteId) { onOpenNote?.(classNoteId); return; }
+    if (classNoteId) { writeIn(classNoteId); return; }
     if (attempt.current?.key !== key) attempt.current = { key, id: randomUUID() };
     const id = attempt.current.id;
     setBusy(true);
@@ -56,7 +62,7 @@ export default function CourseSlotLine({ node, canEdit, onOpenNote }: {
         id, title: classNoteTitle(day, t), markdown: "", parent_id: node.id,
         attributes: [{ key: SCHEDULE_ATTR.classNote, value: key }], existingNoteIsFine: true,
       });
-      onOpenNote?.(id);
+      writeIn(id);
     } catch (e) {
       writeErrors.report(e, addToast); // already reported by the writer: ignored there
     } finally {

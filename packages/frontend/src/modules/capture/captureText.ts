@@ -7,8 +7,8 @@
 //   [[note name      the capture goes under that note (up to ]] or the end of
 //                    the line; found with the note search)
 //   a day word + words  (明天 交報告, next Friday call Sam) one line that names a
-//                    day becomes a task, read as in the Tasks quick-add; its title
-//                    is the whole sentence, the day is only added to it
+//                    day or a deadline becomes a task, read as in the Tasks quick-add; its
+//                    title is the whole sentence, the day is only added to it
 //
 // Pure: the reference day is a parameter. The I/O (searching, applying,
 // saving) belongs to QuickCapture.
@@ -25,6 +25,8 @@ export type CaptureReading = {
   link: { name: string; token: string } | null;
   /** Set when the text should be saved as a task instead of a note. */
   task: ParsedTask | null;
+  /** The words that kept a dated line from being read whole; it stays a note. */
+  unread: string | null;
 };
 
 export type CaptureReadOptions = {
@@ -64,10 +66,14 @@ export function readCapture(input: string, { today, nowTime, locale, tasksOn }: 
   const text = input.trim();
   const link = linkIn(text);
   const parsed = taskFromLine(text, { today, nowTime, locale });
-  // One line with a day in it, and no wish to file it under a note: a task. A line too long for a
-  // task title stays a note, so no word is cut.
-  const task = tasksOn && !link && !text.includes("\n") && text.length <= TASK_TITLE_MAX && parsed.when_date !== null && parsed.title ? parsed : null;
-  return { text, tagPaths: [...new Set(parsed.tags)], link, task };
+  // One line, and no wish to file it under a note: a task when it names a day or a deadline, unless
+  // part of that could not be read (never scheduled from half a sentence). A line too long for a task
+  // title stays a note, so no word is cut.
+  const oneLine = tasksOn && !link && !text.includes("\n");
+  const unread = oneLine ? parsed.doubtful[0]?.text ?? null : null;
+  const dated = parsed.when_date !== null || parsed.deadline !== null;
+  const task = oneLine && !unread && dated && text.length <= TASK_TITLE_MAX && parsed.title ? parsed : null;
+  return { text, tagPaths: [...new Set(parsed.tags)], link, task, unread };
 }
 
 /** The text with the `[[…` token taken out (once it has been honoured). */

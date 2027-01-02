@@ -28,7 +28,7 @@ export { default as TaskSheetHost } from "./TaskSheetHost";
 export { openTaskSheet } from "./openTaskSheet";
 /** The sheet's content, for the 日子 timeline's slot (given a `slot`, it plans a time too). Loaded when first drawn. */
 export const QuickAddPanel = lazyWithReload(() => import("./QuickAddPanel"), { floats: false });
-export { quickTaskFromReading } from "./quickAddTask";
+export { quickTaskFromReading, unscheduledTask } from "./quickAddTask";
 export { createQuickTask, createQuickTaskUnder } from "./createQuickTask";
 export type { QuickTaskResult, QuickTaskSaved } from "./createQuickTask";
 export { default as JournalTasksRow } from "./JournalTasksRow";

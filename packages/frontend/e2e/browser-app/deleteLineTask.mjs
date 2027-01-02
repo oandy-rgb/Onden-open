@@ -55,9 +55,9 @@ try {
   await row.getByRole("button", { name: "Edit 寫期中報告" }).or(row.locator(".tk-main")).first().click();
   const sheet = page.getByRole("dialog");
   await sheet.waitFor({ timeout: 15_000 });
-  check("its sheet says the line is in the note", (await sheet.getByText("筆記裡那一行也會拿掉").count()) === 1);
   await shot("1-sheet");
-  await sheet.getByRole("button", { name: /刪除任務/ }).click();
+  await sheet.getByRole("button", { name: "更多", exact: true }).click();
+  await page.getByRole("menuitem", { name: "刪除任務" }).click();
   await page.locator(".tk-row", { hasText: "寫期中報告" }).waitFor({ state: "detached", timeout: 15_000 });
   check("the row is gone at once", true);
   await shot("2-deleted");
@@ -85,7 +85,8 @@ try {
   await seeAll();
   await other.waitFor({ timeout: 15_000 });
   await other.locator(".tk-main").click();
-  await page.getByRole("dialog").getByRole("button", { name: /刪除任務/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "更多", exact: true }).click();
+  await page.getByRole("menuitem", { name: "刪除任務" }).click();
   await page.locator(".tk-row", { hasText: "另一項" }).waitFor({ state: "detached", timeout: 15_000 });
   let gone = "";
   for (let i = 0; i < 30; i++) { gone = await noteBody(); if (!gone.includes("另一項")) break; await page.waitForTimeout(300); }

@@ -94,6 +94,9 @@ export function elementById(id: string): HTMLElement | null {
   return document.getElementById(id);
 }
 
+export function queryElements<T extends Element = HTMLElement>(selector: string): T[] {
+  return typeof document === "undefined" ? [] : [...document.querySelectorAll<T>(selector)];
+}
 export function queryElement<T extends Element = HTMLElement>(selector: string): T | null {
   return document.querySelector<T>(selector);
 }

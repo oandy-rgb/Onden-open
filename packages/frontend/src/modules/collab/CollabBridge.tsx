@@ -129,8 +129,7 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
     }, delay);
   };
 
-  // One visit per note. Going offline does not end it: the session decides how long a break it stays through (its engine's
-  // `staysThroughBreaks`); being offline only keeps one from starting.
+  // One visit per note. Going offline does not end it: the session decides how long a break it stays through; being offline only keeps one from starting.
   useEffect(() => {
     if (!noteId) return;
     const v: Visit = { session: null, starting: false, leaving: false, gaveUp: false, waiting: false, lost: null, tries: 0, again: null };

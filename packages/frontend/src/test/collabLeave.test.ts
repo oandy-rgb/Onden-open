@@ -8,16 +8,16 @@
 // The tabs themselves are helpers/collabPages.ts; many tabs doing anything at random is helpers/collabTabsRandom.ts.
 //
 //   COLLAB_SEEDS=1,2,3 COLLAB_RUNS=200 npx vitest run src/test/collabLeave.test.ts
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
+import { CUTS, NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
-/** Every case runs once per merge engine of the room. */
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-beforeEach(() => { rooms.kind = of; });
+/** Every case runs with a cut page that stays in its room, and with one that ends its session. */
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
 
 describe("cut off from a shared note and typing on", () => {
   // The room took the word; the page never heard that the note holds it. The person then corrects it offline.
@@ -205,6 +205,108 @@ describe("a tab that was killed and opened again, and another writer meanwhile",
   });
 });
 
+// Words leave a room's record for ordinary saving, which has them on this device only a while later. The page is killed the moment
+// the record that has them leaves the device: by then something else on the device, or the server, must have them.
+describe("a tab killed as the words of a left room's record move to ordinary saving", () => {
+  /** Runs until the record holding `line` leaves this device, and stops the page right there. */
+  async function killedAsTheRecordGoes(page: Page, line: string): Promise<void> {
+    let killed = false;
+    const remove = localStorage.removeItem.bind(localStorage);
+    const removing = vi.spyOn(localStorage, "removeItem").mockImplementation((key: string) => {
+      const had = key.includes("onden.collab.left:") && localStorage.getItem(key)?.includes(line);
+      remove(key);
+      if (had) { killed = true; page.frozen = true; }
+    });
+    await page.reconnect();
+    for (let turn = 0; turn < 300 && !killed; turn++) await vi.advanceTimersByTimeAsync(100);
+    removing.mockRestore();
+    expect(killed, "the record left the device").toBe(true);
+    await page.close();
+    await page.load();
+    await page.open();
+  }
+
+  /** A page that typed ‹p› cut off and gave up on its room, which is gone. */
+  async function leftBehind() {
+    const world = await peopleOnNote("ann");
+    const ann = world.pages[0]!;
+    ann.disconnect();
+    ann.type("‹p›", 1);
+    await vi.advanceTimersByTimeAsync(3000);
+    return { server: world.server, ann };
+  }
+
+  it("typed on a record another page left: in the note, or kept for the person", async (test) => {
+    // (words that leave a room as a typing record do not go this way)
+    test.skip(asRecords());
+    const { server, ann } = await leftBehind();
+    await ann.reload(true);
+    await ann.takeUpLeft();
+    ann.type("‹w›", 2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(records(), "the record on this device has it").toContain("‹w›");
+    await killedAsTheRecordGoes(ann, "‹w›");
+    await settle(server, [ann]);
+    once(server, "‹p›", "‹w›");
+  });
+
+  it("saved the ordinary way by the page that left the room: in the note, or kept for the person", async (test) => {
+    test.skip(asRecords());
+    const { server, ann } = await leftBehind();
+    await server.restart(false); // the room that had this page's list is gone
+    await killedAsTheRecordGoes(ann, "‹p›");
+    await settle(server, [ann]);
+    once(server, "‹p›");
+  });
+
+  it("refused by the server: kept for the person once, not again by the next page", async (test) => {
+    test.skip(asRecords());
+    const { server, ann } = await leftBehind();
+    await server.restart(false);
+    ann.saveForbidden = ann.typingForbidden = true; // (however this page saves)
+    await ann.reconnect();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(keptVersions.filter((k) => k.markdown.includes("‹p›"))).toHaveLength(1);
+    await ann.reload(true);
+    await ann.takeUpLeft();
+    await ann.open();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(keptVersions.filter((k) => k.markdown.includes("‹p›"))).toHaveLength(1);
+    expect(records()).toBe("");
+  });
+
+  // Only others' words waited as the room ended, so the record was a list; typing afterwards can make it a typing record, which
+  // must leave the device too once ordinary saving has the words: sent again by a later page, it would undo a correction.
+  it.each([true, false])("a word corrected after ordinary saving took it does not come back (killed %s)", async (killed) => {
+    const { server, pages: [ann, bo] } = await peopleOnNote("ann", "bo");
+    server.timing.idleFlushMs = server.timing.maxFlushMs = 600_000;
+    await server.restart(false);
+    for (const p of [ann!, bo!]) p.leave();
+    await vi.advanceTimersByTimeAsync(3000);
+    for (const p of [ann!, bo!]) await p.open();
+    bo!.type("‹bo›", 1);
+    await vi.advanceTimersByTimeAsync(400);
+    const whole = server.room!.text;
+    server.room!.close("save_refused");
+    ann!.online = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    await server.restart(false);
+    await server.patch(whole, server.body);
+    ann!.type("‹ann›", 2);
+    await vi.advanceTimersByTimeAsync(1000);
+    await ann!.reconnect();
+    await vi.advanceTimersByTimeAsync(20_000);
+    ann!.correct("‹ann›", "‹fixed›");
+    await vi.advanceTimersByTimeAsync(20_000);
+    await ann!.reload(killed);
+    await ann!.open();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await server.room?.flush();
+    expect([times(server.body, "‹ann›"), times(server.body, "‹fixed›"), times(server.body, "‹bo›")]).toEqual([0, 1, 1]);
+    expect(records()).toBe("");
+  });
+});
+
 // Any tab may hand a record's list to the room, whether or not the tab that made it is still there: the room takes each
 // entry once, and only that tab ever adds to the list (lib/data/roomLeave.ts).
 describe("two tabs of one person, both open", () => {
@@ -382,7 +484,6 @@ describe("a closed tab's record handed over while this browser's storage is full
 describe("composing a word while what a left room kept is handed over", () => {
   // (these are about a page that left its room: a page that stays through the cut composes in the room, session.test.ts)
   beforeEach(() => { rooms.stays = false; });
-  afterEach(() => { rooms.stays = true; });
   /** Bo is cut off with a word the room never had, and Ann types meanwhile: Bo's page has something to hand back. */
   async function boLeftBehind() {
     const { server, pages: [ann, bo] } = await peopleOnNote("ann", "bo");

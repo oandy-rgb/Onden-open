@@ -313,7 +313,8 @@ try {
   check("with the network off the app opens again and typing still saves here", await until(async () => ((await device(`/api/nodes/${noteId}`)).json?.markdown ?? "").includes(offline), 20_000));
   const offlineLine = await saveLine();
   await shot("6-offline");
-  check("…and the save line says it is not sent", offlineLine.includes("沒送到伺服器與其他裝置"), offlineLine);
+  // Two right wordings (src/browserApp/nodeLine.ts): before and after the page has counted what waits.
+  check("…and the save line says it is not sent", /連不上伺服器|沒送到伺服器與其他裝置/.test(offlineLine), offlineLine);
   check("…and nothing says a part cannot be used offline yet", (await page.getByText("離線時還不能用", { exact: false }).count()) === 0);
   const offlineHub = await device("/api/peer/hub");
   check("…and the backend counts it as not sent", offlineHub.json?.sync?.unsent > 0, offlineHub.text);

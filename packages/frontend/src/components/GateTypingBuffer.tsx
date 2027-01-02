@@ -3,6 +3,7 @@ import { isEnterKey } from "../lib/keys";
 import { TextArea, layerClass } from "./ui";
 import { activeElement, elementAtPoint, focusKeepingCaret, insertTextAtCaret, paneNoteAt, paneNoteOf } from "../lib/documentAccess";
 import { onDocument } from "../lib/globalEvents";
+import { stillWhereMeant } from "../lib/gateHeld";
 
 // While the membership gate is up both panes are inert (Step D, fail-closed):
 // nothing in it can take focus, so typing there used to vanish. Every page
@@ -87,8 +88,7 @@ export default function GateTypingBuffer({ active }: { active: boolean }) {
       const hadIntent = !!target.current || !!point.current;
       target.current = null; point.current = null; submit.current = false;
       if (box) box.value = "";
-      const sameNote = !resolved || paneNoteOf(resolved) === note.current;
-      if (!resolved || !sameNote) { if (hadIntent && box && box === activeElement()) box.blur(); return; }
+      if (!resolved || !stillWhereMeant(resolved, note.current)) { if (hadIntent && box && box === activeElement()) box.blur(); return; }
       focusKeepingCaret(resolved, resolved === clicked ? at : null);
       insertTyped(resolved, text);
       // Submit on the next task, once the field's own state has the text.

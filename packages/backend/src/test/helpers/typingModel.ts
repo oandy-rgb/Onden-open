@@ -1,5 +1,5 @@
 // A model of the contract in docs/architecture/proposals/offline-typing-one-record-2026-12-28.md (§2): the receipt marks, the gate and the steps of a
-// PATCH that carries `typing`, as small functions named as in the document, around the REAL live-editing room (engine B) and the REAL save merge
+// PATCH that carries `typing`, as small functions named as in the document, around the REAL live-editing room (Eg-walker) and the REAL save merge
 // (mergeSavedText). Not product code: the batches that build the contract are checked against it.
 //
 //   const world = new TypingWorld(seed);                 // one note, a few people's pages, at most one open room
@@ -9,7 +9,7 @@
 // Every word is typed once, in four characters no other word has, so "written twice", "gone" and "cut in half" can be read off the note (and the
 // room's character diff of an outside save cannot find a piece of one word in another). `rules` turns one rule of the
 // contract off, for the fixed cases that show what it is for. What is not modelled: PostgreSQL and transactions (one action is atomic, which is what
-// the gate is for), two heads of a note (the contract keeps "fetch first" there), permissions, engine A rooms. A random run never shows a page with no
+// the gate is for), two heads of a note (the contract keeps "fetch first" there), permissions. A random run never shows a page with no
 // room other people's changes (the contract keeps them off its screen while it has something to deliver); `shown` does it in the fixed orders.
 //
 // What a run never does, and why it cannot happen:
@@ -305,7 +305,7 @@ export class TypingServer {
     };
     const slow = { idleFlushMs: 3_600_000, maxFlushMs: 3_600_000 };
     const room = new Room("n", this.current, String(this.eventId), store, slow, Number.MAX_SAFE_INTEGER,
-      createRoomEngine("eg-walker", this.current, { maxLength: Number.MAX_SAFE_INTEGER }));
+      createRoomEngine(this.current, { maxLength: Number.MAX_SAFE_INTEGER }));
     const open: Open = { room, epoch, marked: 0 };
     this.open = open;
     return open;

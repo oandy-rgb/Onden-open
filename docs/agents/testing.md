@@ -383,7 +383,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   | `DS_SEED` | `distributedSyncSimulator` | 單一種子；整組是 `PROPS_SEED`、`PROPS_SEED+1`…（`DS_SEEDS` 個） |
   | `PROPS_SEED` ＋ `STAMPED_SIM_SEEDS=1` | `stampedMergeSim` | 每個情境的種子是 `PROPS_SEED`、`+1`… |
   | `PROPS_SEED` ＋ `DS_REAL_SEEDS=1` | `distributedSyncRealSim.integration` | star = mesh 的計畫也用它 |
-  | `COLLAB_ROOM_SEED` | `collabRoomsRandom.integration` | 共編房間的隨機來去（兩種合併引擎輪流，第 i 回合的種子是它 +i）；紅燈印出整串步驟，`COLLAB_ROOM_TRACE=<那串 JSON 或檔案路徑>`（加 `COLLAB_ROOM_ENGINE=ot` 或 `eg-walker`）不經產生器重放 |
+  | `COLLAB_ROOM_SEED` | `collabRoomsRandom.integration` | 共編房間的隨機來去（第 i 回合的種子是它 +i）；紅燈印出整串步驟，`COLLAB_ROOM_TRACE=<那串 JSON 或檔案路徑>`不經產生器重放 |
   | `ONDEN_SAW_SEED` | `stampedSawThreeNodes.integration` | 起點；測 `BASE`、`+1`、`+2` |
   | `MERGE_INVARIANT_SEED` | `mergeCrossFieldSim` | |
   | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |

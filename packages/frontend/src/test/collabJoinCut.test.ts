@@ -2,7 +2,7 @@
 // Two moments: the save that goes before joining has no answer yet, and the join itself has none. Until the session has
 // joined, the line is the draft's (lib/data/draftActions) and saved the ordinary way; the session never takes it.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { eachTestStartsClean, onceOnly, pages, settle, tabs, type NoteServer, type Page, rooms } from "./helpers/collabPages";
+import { CUTS, eachTestStartsClean, onceOnly, pages, settle, tabs, type NoteServer, type Page, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
@@ -21,9 +21,9 @@ const inNoteOnce = async (server: NoteServer, ...open: Page[]) => {
   expect(server.body).toContain(LINE);
 };
 
-/** Every case runs once per merge engine of the room. */
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-beforeEach(() => { rooms.kind = of; });
+/** Every case runs with a cut page that stays in its room, and with one that ends its session. */
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
 
 describe.each(["save", "join"] as const)("while the %s of a visit is under way", (at) => {
   it("the connection drops", async () => {

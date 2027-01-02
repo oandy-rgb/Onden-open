@@ -80,6 +80,9 @@ for (const { name, vp } of RUNS) {
   await today.click();
   check(await until(async () => (await title().catch(() => "")) === "12/8 課堂筆記"), "the day's class note opens, titled 「12/8 課堂筆記」", await title().catch(() => ""));
   await shot("4-class-note");
+  // No tap on the body first: what is typed next goes into the note.
+  await page.keyboard.type("今天講極限");
+  check(await until(async () => ((await page.locator(".cm-content").first().textContent()) ?? "").includes("今天講極限")), "typing right after opening it writes in the note");
   // Renamed: the button still finds it by its mark.
   const titleInput = page.locator(".obsidian-title-input").first();
   await titleInput.fill("極限的定義");

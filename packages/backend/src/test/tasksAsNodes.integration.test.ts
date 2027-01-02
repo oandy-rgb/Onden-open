@@ -70,7 +70,7 @@ const TASK_ROW_KEYS = ["id", "workspace_id", "node_id", "title", "status", "due_
   // migration 135: standalone tasks, when / evening / someday / deadline / repeat mode / reminder
   "when_date", "evening", "someday", "deadline", "recur_mode", "remind_at", "space_id", "has_body",
   // day timeline: the clock time it starts and ends, and when it was completed
-  "time", "until", "done_at", "block_ref"].sort();
+  "time", "until", "times", "done_at", "block_ref"].sort();
 const AGENDA_ROW_KEYS = [...TASK_ROW_KEYS, "node_title", "bucket"].sort();
 const AGENDA_BUCKETS = ["overdue", "today", "upcoming", "waiting", "later", "unscheduled", "scheduled"].sort();
 

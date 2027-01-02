@@ -30,6 +30,8 @@ const DayNoteParentSetting = lazyWithReload(() => import("./DayNoteParentSetting
 const WeekPreview = lazyWithReload(() => import("./WeekPreview"));
 /** The 日程 page's calendar: 行事曆｜日記 on a phone, the time grid and the month on a wide screen. */
 export const TaskCalendar = lazyWithReload(() => import("./day/DayPane"), { floats: false });
+/** One task's times on a day's hours, for the task sheet (modules/dayParts). */
+export const ArrangeTime = lazyWithReload(() => import("./day/ArrangeTime"), { floats: false });
 
 export const dailyModule: FrontendModule = {
   id: "daily",

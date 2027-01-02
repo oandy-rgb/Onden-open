@@ -46,6 +46,9 @@ test("import .canvas → board with cards/group/edge; export round-trips", async
   const canvases = await (await page.request.get("/api/canvases", H)).json() as Array<{ id: string; title: string }>;
   const imported = canvases.find((c) => c.title === "Imported Plan")!;
   expect(imported).toBeTruthy();
+  // The cards show while the file is still being imported; the import ends by opening the new board's own page, which draws
+  // the board anew (a menu opened before that is gone).
+  await expect(page).toHaveURL(new RegExp(`node=${imported.id}&lens=canvas`), { timeout: 20_000 });
   const saved = await (await page.request.get(`/api/canvases/${imported.id}`, H)).json();
   expect((saved.data.nodes as unknown[]).length).toBe(3);
   expect((saved.data.sections as Array<{ title: string }>)[0].title).toBe("Research");

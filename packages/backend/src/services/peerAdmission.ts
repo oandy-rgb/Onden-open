@@ -386,6 +386,14 @@ export async function assertOnlyPerson(workspaceId: string, owner: ActorCtx): Pr
   if (another) throw refuse(409, "peer_assumption_members", "another person (or an invitation to one) is in this workspace");
 }
 
+/** Whether the owner is the workspace's only person, as a question (assertOnlyPerson's rule): a browser asks before it starts keeping its own copy. */
+export async function isOnlyPerson(workspaceId: string, owner: ActorCtx): Promise<boolean> {
+  return assertOnlyPerson(workspaceId, owner).then(() => true, (error: unknown) => {
+    if (error instanceof CodedStatusError && error.code === "peer_assumption_members") return false;
+    throw error;
+  });
+}
+
 /** A1 at the join refused: these live spaces of the workspace are outside what its owner reads, so the owner's snapshot would leave them out. The code is the
  *  one the exchange uses for the same case (`peer_assumption_scope`); the answer carries the space ids (`spaces`) for the screen to name them, never to show. */
 export class PeerScopeRefused extends CodedStatusError {

@@ -1,5 +1,6 @@
 import { pool, q, withLeaderLock } from "../../db.js";
-import { addDays, localDayId } from "../../localDay.js";
+import { addDays, dayClock, localDayId } from "../../localDay.js";
+import { decodeTaskSpans, repeatBase } from "@onden/markdown/task-spans";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { mutate } from "../../spine/mutate.js";
 import { systemActorFor } from "../../spine/systemJobs.js";
@@ -39,7 +40,7 @@ import { namingNotesFollow } from "../../services/spaces.js";
 type DueRow = {
   id: string; workspace_id: string; node_id: string | null; space_id: string | null; title: string;
   when_date: string; recur: string; recur_mode: RecurMode; evening: boolean;
-  deadline: string | null; remind_at: string | null; time: string | null; until: string | null;
+  deadline: string | null; remind_at: string | null; time: string | null; until: string | null; times: string | null;
 };
 
 /** Tasks whose stored repeat rule cannot be parsed (an old import wrote "1y"):
@@ -64,7 +65,7 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
     `SELECT t.id, t.workspace_id, t.parent_id AS node_id, t.space_id, t.title,
             w.value AS when_date, r.value AS recur, COALESCE(rm.value, 'fixed') AS recur_mode,
             COALESCE(ev.value = 'true', false) AS evening,
-            dl.value AS deadline, ra.value AS remind_at, tm.value AS time, un.value AS until
+            dl.value AS deadline, ra.value AS remind_at, tm.value AS time, un.value AS until, ts.value AS times
        ${TASK_JOIN_SQL}
        JOIN workspaces ws ON ws.id = t.workspace_id AND NOT (ws.modules_off ? '${TASKS_MODULE_ID}')
       WHERE ${liveNodeSql("t")}
@@ -90,6 +91,10 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
       }
       continue;
     }
+    // Planned more than once: missed only once every time has passed, and what repeats is the time it was planned with.
+    const spans = decodeTaskSpans(t.times);
+    if (spans?.some((span) => span.date && span.date >= today)) continue;
+    const from = repeatBase({ when: t.when_date, time: t.time, until: t.until, times: t.times, remindAt: t.remind_at }, dayClock().dayStartHour);
     // Per-task transaction: one bad row can't wedge the whole tick.
     try {
       await withEventTransaction(t.workspace_id, async () => {
@@ -113,7 +118,7 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
         // second chain would repeat every period twice. Same rule as the completion's (M9, update.ts).
         const alreadyMinted = await taskMintedNextOccurrence(t.workspace_id, t.id);
         const next = alreadyMinted ? null : nextOccurrence({
-          when: t.when_date, evening: t.evening, deadline: t.deadline, remindAt: t.remind_at,
+          when: from.when, evening: t.evening, deadline: t.deadline, remindAt: from.remindAt,
           recur: t.recur, recurMode: "fixed",
         }, addDays(today, -1)); // today's is not missed yet: the schedule's first day from today on
 
@@ -167,8 +172,8 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
               evening: next.evening,
               deadline: next.deadline,
               remindAt: next.remindAt,
-              time: t.time,
-              until: t.until,
+              time: from.time,
+              until: from.until,
               recur: t.recur,
               markdown: body,
               bodyFrom: { eventId, actor: scheduler, finish: finishNewNote },

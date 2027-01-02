@@ -6,8 +6,10 @@
 // server's agenda and the exported list follow.
 
 import { taskBucket, taskHome, weekdayOf } from "@onden/markdown";
+import { shownTaskTimes, type SpanNow, type PlannedSpan, type TaskSpanEdit } from "@onden/markdown/task-spans";
 import type { NodeTask } from "../api";
 import { addDays, daysBetween } from "../localDate";
+import { deviceSpanNow } from "../taskShown";
 
 /** The task row. Fields past NodeTask are optional so the offline mirror's rows still type-check. */
 export type TaskRow = Omit<NodeTask, "node_id"> & {
@@ -21,6 +23,7 @@ export type TaskRow = Omit<NodeTask, "node_id"> & {
   time?: string | null;
   until?: string | null;
   done_at?: string | null;
+  times?: string | null;
   block_ref?: string | null;
   space_id?: string | null;
   has_body?: boolean;
@@ -51,6 +54,10 @@ export type TaskItem = {
   /** HH:MM it starts and ends (written at the start of its line), or null. */
   time: string | null;
   until: string | null;
+  /** Times still ahead after the one above (a task planned more than once). */
+  moreTimes?: number;
+  /** Its list of times, when it has one. */
+  spans?: PlannedSpan[] | null;
   /** ISO instant it was completed, or null. */
   doneAt: string | null;
   /** The `^id` of its line in `noteId`, or null. */
@@ -70,8 +77,11 @@ export function isOpen(status: NodeTask["status"]): boolean {
   return status !== "done" && status !== "cancelled";
 }
 
-export function toTaskItem(row: TaskRow, noteTitleOf: (noteId: string) => string | undefined): TaskItem {
-  const whenDate = dayOf(row.when_date);
+export function toTaskItem(row: TaskRow, noteTitleOf: (noteId: string) => string | undefined, now?: SpanNow): TaskItem {
+  const stored = { when: dayOf(row.when_date), time: row.time ?? null, until: row.until ?? null, times: row.times };
+  // A task planned more than once is where its next time is (none left: no day, not late).
+  const shown = row.times ? shownTaskTimes(stored, now ?? deviceSpanNow()) : { ...stored, spans: null, more: 0 };
+  const whenDate = shown.when;
   return {
     id: row.id,
     title: row.title,
@@ -86,8 +96,10 @@ export function toTaskItem(row: TaskRow, noteTitleOf: (noteId: string) => string
     recur: row.recur ?? null,
     recurMode: row.recur_mode ?? "fixed",
     remindAt: row.remind_at ?? null,
-    time: row.time ?? null,
-    until: row.until ?? null,
+    time: shown.time,
+    until: shown.until,
+    moreTimes: shown.more,
+    spans: shown.spans,
     doneAt: row.done_at ?? null,
     blockRef: row.block_ref ?? null,
     hasBody: row.has_body ?? false,
@@ -147,12 +159,6 @@ export function bucketTasks(tasks: readonly TaskItem[], today: string, keepDone:
 
 // ── Days ─────────────────────────────────────────────────────────────────
 
-/** The next Monday strictly after `today`. */
-export function nextMonday(today: string): string {
-  const w = weekdayOf(today);
-  return addDays(today, ((8 - w) % 7) || 7);
-}
-
 /** The coming Friday (today when today is Friday). */
 export function thisFriday(today: string): string {
   return addDays(today, (5 - weekdayOf(today) + 7) % 7);
@@ -177,8 +183,6 @@ export type WhenChoice =
   | { kind: "today" }
   | { kind: "evening" }
   | { kind: "tomorrow" }
-  | { kind: "nextMonday" }
-  | { kind: "date"; date: string }
   | { kind: "anytime" }
   | { kind: "someday" };
 
@@ -195,31 +199,19 @@ export type TaskChanges = Partial<{
   remind_at: string | null;
   time: string | null;
   until: string | null;
+  times: TaskSpanEdit["times"];
 }>;
 
-/** The fields a 何時做 choice sets. Each choice sets all three, so choosing
+/** The fields a choice of day sets. Each choice sets all three, so choosing
  *  one never leaves a stale flag from the previous choice behind. */
 export function whenChanges(choice: WhenChoice, today: string): Pick<TaskChanges, "when_date" | "evening" | "someday"> {
   switch (choice.kind) {
     case "today": return { when_date: today, evening: false, someday: false };
     case "evening": return { when_date: today, evening: true, someday: false };
     case "tomorrow": return { when_date: addDays(today, 1), evening: false, someday: false };
-    case "nextMonday": return { when_date: nextMonday(today), evening: false, someday: false };
-    case "date": return { when_date: choice.date, evening: false, someday: false };
     case "anytime": return { when_date: null, evening: false, someday: false };
     case "someday": return { when_date: null, evening: false, someday: true };
   }
-}
-
-/** Which 何時做 pill is lit for a task. A date that is none of the shortcuts
- *  lights 選日期. */
-export function whenChoiceOf(task: TaskItem, today: string): WhenChoice["kind"] {
-  if (task.someday) return "someday";
-  if (!task.whenDate) return "anytime";
-  if (homeTab(task, today) === "today") return task.evening ? "evening" : "today";
-  if (task.whenDate === addDays(today, 1)) return "tomorrow";
-  if (task.whenDate === nextMonday(today)) return "nextMonday";
-  return "date";
 }
 
 /** The repeat rule as pills: none, the three presets, or a custom `<n><unit>`. */

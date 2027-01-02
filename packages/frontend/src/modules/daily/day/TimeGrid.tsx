@@ -33,7 +33,7 @@ import { observeSize } from "../../../lib/observeSize";
 import { registerTaskDropZone, taskDragSource, taskDropHandlers, type TaskDropZone } from "../../../lib/taskDrag";
 import { taskRefById, useTaskRefs } from "../../../lib/taskRefs";
 import { classNames } from "../../../lib/utils";
-import { itemTimeText, itemTitle } from "./dayItemText";
+import { blockKey, itemTimeText, itemTitle } from "./dayItemText";
 import { dayNumber, weekdayText } from "./DayStrip";
 import { AllDayStrip, ExternalBlocks } from "./external/ExternalDayParts";
 import type { ExternalEvent } from "../../../lib/externalCalendars";
@@ -59,6 +59,8 @@ type GridPlan = {
   lengthOf?: (taskId: string) => number | null;
   /** A planned, open task the reader may write was moved or stretched; called once when the gesture is done. */
   onMoveBlock?: (taskId: string, date: string, slot: PlacedSlot) => Promise<unknown>;
+  /** Which things this grid is for (absent: all). The others are drawn `is-fixed`: not moved, and nothing is planned on them. */
+  canMove?: (item: DayItem) => boolean;
 };
 
 type Props = {
@@ -171,7 +173,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
     const el = scroller.current;
     if (draftTop === null || !el || typeof el.scrollTo !== "function" || el.clientHeight === 0) return;
     if (draftTop < el.scrollTop || draftTop > el.scrollTop + el.clientHeight - MIN_BLOCK_PX * 2) el.scrollTo({ top: Math.max(0, draftTop - el.clientHeight / 3) });
-  }, [draftTop]);
+  }, [draftTop, draft?.date]);
 
   // A task carried in (lib/taskDrag: the mouse's drag and a finger's hold reach the same zone).
   // One that already has a length keeps it; one without gets the default slot.
@@ -202,6 +204,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
 
   // A held finger draws a stretch on a phone (mouse: a tap).
   const drawDay = useRef<string | null>(null);
+  const pressedOnBlock = useRef(false);
   const press = useLongPressDraw<HTMLDivElement>({
     enabled: !!plan && !narrow,
     ignore: BLOCK_SELECTOR,
@@ -214,7 +217,8 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   const tap = (event: React.MouseEvent) => {
     const target = event.target as Element;
     const date = dayOfElement(target);
-    if (!plan || narrow || !date || target.closest(BLOCK_SELECTOR)) return;
+    // A press on a block let go elsewhere is clicked on what holds both, here the column: still not a tap on the hour.
+    if (!plan || narrow || !date || pressedOnBlock.current || target.closest(BLOCK_SELECTOR)) return;
     plan.onSlot(date, slotAt(windowOf(date), minutesAt(event.clientY)));
   };
 
@@ -227,8 +231,8 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
 
   // A task with no time, in a day's 「這天要做」 list: carried onto an hour to plan it.
   const untimedRow = (item: DayItem, date: string) => {
-    const id = item.ref?.id;
-    const movable = !!plan && !!id && isOpenTask(item) && taskRefById(id, taskRefs)?.task.writable === true;
+    const id = blockKey(item);
+    const movable = !!plan && !!id && isOpenTask(item) && taskRefById(item.ref!.id, taskRefs)?.task.writable === true;
     return (
       <li key={id ?? item.title} className={classNames("tg-todo", item.done && "is-done")} {...(movable && id ? taskDragSource(id, item.title) : {})}>
         {onToggle && item.kind === "task" && item.ref && (
@@ -290,7 +294,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
                   {column.due.length > 0 && (
                     <ul className="tg-due-list" aria-label={t("Due on {date}", { date: landingText(column.date, today, null) })}>
                       {column.due.map((item) => (
-                        <li key={item.ref?.id ?? item.title}>
+                        <li key={blockKey(item) ?? item.title}>
                           <Pressable type="button" className={classNames("tg-due-item", item.done && "is-done")} disabled={!item.ref} onClick={() => onOpen(item)}
                             title={itemTitle(item, t)}>
                             {days.length > 1
@@ -327,7 +331,11 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
       <div ref={(el) => { body.current = el; press.ref.current = el; }} className={classNames("tg-row tg-body", plan && !narrow && "is-plannable")}
         style={{ "--h": `${px(lengthMinutes)}px` } as CSSProperties} data-testid="day-timeline-body"
         {...press.handlers}
-        onPointerDown={(event) => { drawDay.current = dayOfElement(event.target as Element); press.handlers.onPointerDown(event); }}
+        onPointerDown={(event) => {
+          drawDay.current = dayOfElement(event.target as Element);
+          pressedOnBlock.current = !!(event.target as Element).closest(BLOCK_SELECTOR);
+          press.handlers.onPointerDown(event);
+        }}
         onClick={tap}
         {...(plan ? taskDropHandlers(zone) : {})}>
         <div className="tg-gutter tg-hours" aria-hidden="true">
@@ -354,7 +362,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
                   const item = stack.first.item;
                   const more = stack.all.length - 1;
                   return (
-                    <Pressable key={`${item.kind}-${item.ref?.id ?? stack.topMinutes}`} type="button"
+                    <Pressable key={`${item.kind}-${blockKey(item) ?? stack.topMinutes}`} type="button"
                       className={classNames("tg-stack", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.done && "is-done")}
                       style={{ "--top": `${px(stack.topMinutes)}px`, "--h": `${Math.max(px(stack.heightMinutes) - 2, MIN_BLOCK_PX)}px` } as CSSProperties}
                       aria-label={more > 0 ? t("{title} and {n} more", { title: itemTitle(item, t), n: more }) : `${itemTimeText(item)} ${itemTitle(item, t)}`}
@@ -364,11 +372,12 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
                     </Pressable>
                   );
                 }) : placed.map(({ item, topMinutes, heightMinutes, lane, lanes }, index) => {
-                  const id = item.ref?.id;
+                  const id = blockKey(item);
                   // Only an open, timed task the reader may write moves; a done task's time is a record,
                   // a focus record is what happened, and neither shows a way to be dragged.
                   const span = itemSpan(window, item);
-                  const movable = !!plan?.onMoveBlock && !!span && !!id && isOpenTask(item) && taskRefById(id, taskRefs)?.task.writable === true;
+                  const fixed = !!plan?.canMove && !plan.canMove(item);
+                  const movable = !fixed && !!plan?.onMoveBlock && !!span && !!id && isOpenTask(item) && taskRefById(item.ref!.id, taskRefs)?.task.writable === true;
                   const live = movable && blocks.gesture?.id === id ? blocks.gesture : null;
                   // Carried to another day's column: drawn there (below), not here.
                   if (live && live.date !== date) return null;
@@ -377,13 +386,13 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
                       top={live ? live.slot.startMinutes : topMinutes}
                       height={live ? (live.slot.until ? live.slot.endMinutes - live.slot.startMinutes : heightMinutes) : heightMinutes}
                       lane={lane} lanes={lanes} live={live?.slot ?? null} focusButton={days.length === 1}
-                      movable={movable && !!span ? { span, blocks } : null} onOpen={onOpen} onToggle={onToggle} />
+                      movable={movable && !!span ? { span, blocks } : null} fixed={fixed} onOpen={onOpen} onToggle={onToggle} />
                   );
                 })}
                 {/* A block carried over from another day's column. */}
-                {!narrow && blocks.gesture && blocks.gesture.date === date && !placed.some((p) => p.item.ref?.id === blocks.gesture!.id) && (() => {
-                  const from = columns.find((c) => c.placed.some((p) => p.item.ref?.id === blocks.gesture!.id));
-                  const carried = from?.placed.find((p) => p.item.ref?.id === blocks.gesture!.id);
+                {!narrow && blocks.gesture && blocks.gesture.date === date && !placed.some((p) => blockKey(p.item) === blocks.gesture!.id) && (() => {
+                  const from = columns.find((c) => c.placed.some((p) => blockKey(p.item) === blocks.gesture!.id));
+                  const carried = from?.placed.find((p) => blockKey(p.item) === blocks.gesture!.id);
                   if (!carried) return null;
                   const slot = blocks.gesture.slot;
                   return (
@@ -408,7 +417,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
         <Sheet label={t("At this time")} onClose={() => setStackOpen(null)}>
           <ul className="tg-stack-list">
             {stackOpen.map((item, index) => (
-              <li key={`${item.ref?.id ?? index}`}>
+              <li key={blockKey(item) ?? index}>
                 <Pressable type="button" className="tg-stack-row" disabled={!item.ref} onClick={() => { setStackOpen(null); onOpen(item); }}>
                   <span className="day-block-time">{itemTimeText(item)}</span>
                   <span className="tg-stack-row-title">{itemTitle(item, t)}</span>
@@ -435,14 +444,15 @@ type BlockProps = {
   /** The timer button (one day: there is room for it). */
   focusButton: boolean;
   movable: { span: NonNullable<ReturnType<typeof itemSpan>>; blocks: ReturnType<typeof useBlockDrag> } | null;
+  fixed?: boolean;
   onOpen: (item: DayItem) => void;
   onToggle?: (item: DayItem) => void;
 };
 
 /** One thing with a time: a task is a white card with an outline and a box to tick; a focus record a soft solid. */
-function GridBlock({ item, date, today, top, height, lane, lanes, live, focusButton, movable, onOpen, onToggle }: BlockProps) {
+function GridBlock({ item, date, today, top, height, lane, lanes, live, focusButton, movable, fixed, onOpen, onToggle }: BlockProps) {
   const t = useT();
-  const id = item.ref?.id;
+  const id = blockKey(item);
   const blocks = movable?.blocks;
   // Shorter than the drawn minimum: one compact line, the full text on hover / long press.
   const compact = height < MIN_BLOCK_MINUTES * 1.5;
@@ -460,10 +470,10 @@ function GridBlock({ item, date, today, top, height, lane, lanes, live, focusBut
       <Pressable
         type="button"
         className={classNames("day-block", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.live && "is-live", compact && "is-compact",
-          hasFocus && "has-focus", crowded && "is-crowded", check && "has-check", item.done && "is-done", movable && "is-movable", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
+          hasFocus && "has-focus", crowded && "is-crowded", check && "has-check", item.done && "is-done", movable && "is-movable", fixed && "is-fixed", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
         title={`${timeText} ${title}`.trim()}
         style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
-        disabled={!item.ref} onClick={() => onOpen(item)}
+        disabled={fixed || !item.ref} onClick={() => onOpen(item)}
         {...(movable && id ? {
           ...blocks!.reveal(id),
           onPointerDown: blocks!.press(id, date, movable.span, false),

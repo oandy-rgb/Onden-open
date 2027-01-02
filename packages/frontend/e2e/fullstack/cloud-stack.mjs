@@ -89,6 +89,8 @@ function startProxy() {
       if (appCspApplies(new URL(req.url ?? "/", BASE).pathname, up.headers["content-type"])) out[APP_CSP.name.toLowerCase()] = APP_CSP.value;
       res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
       up.pipe(res);
+      // 後端中途斷掉（重啟）：照 nginx 一樣斷開，不然頁面的事件流會一直等。
+      up.on("error", () => res.destroy());
     });
     upstream.on("error", () => {
       if (!res.headersSent) res.writeHead(502);
@@ -130,7 +132,11 @@ function browserShim(work) {
   return shim;
 }
 
-/** 起整套並等到能用；resolves { base, stop }。stop() 收掉全部程序與暫存資料。 */
+/** 後端重啟時停多久才再起來：頁面要看得到它不在。 */
+const RESTART_DOWN_MS = 3000;
+
+/** 起整套並等到能用；resolves { base, stop, restartBackend }。stop() 收掉全部程序與暫存資料；restartBackend() 正常關掉後端（SIGTERM，等它結束），
+ *  過幾秒在同一份資料上再起一個。 */
 export async function startCloudStack({ skipBuild = false } = {}) {
   BACKEND_PORT = await freePort();
   FRONTEND_PORT = await freePort();
@@ -160,7 +166,7 @@ export async function startCloudStack({ skipBuild = false } = {}) {
       sh("npm", ["run", "build", "--workspace", "packages/frontend"], { env: { ...process.env, PUBLIC_API_BASE_URL: "" } });
     }
 
-    const logTo = (name) => createWriteStream(join(work, `${name}.log`));
+    const logTo = (name) => createWriteStream(join(work, `${name}.log`), { flags: "a" });
     const launch = (name, cmd, args, cwd, env) => {
       const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       const log = logTo(name);
@@ -173,7 +179,7 @@ export async function startCloudStack({ skipBuild = false } = {}) {
     // 後端的 cwd 決定 content/（git 內容與媒體）與 .auth-secret 放哪：放進暫存目錄，收掉時一起刪。
     const backendDir = join(work, "backend");
     execFileSync("mkdir", ["-p", backendDir]);
-    const backend = launch("backend", process.execPath, [join(REPO, "packages/backend/dist/server.js")], backendDir, {
+    const startBackend = () => launch("backend", process.execPath, [join(REPO, "packages/backend/dist/server.js")], backendDir, {
       ONDEN_DB_DRIVER: "pglite",
       ONDEN_PGLITE_DIR: join(work, "pgdata"),
       DATABASE_URL: "postgres://onden@localhost/onden_cloud_e2e", // pglite 不連線；config 仍要求有值
@@ -193,11 +199,25 @@ export async function startCloudStack({ skipBuild = false } = {}) {
       PORT: String(FRONTEND_PORT),
       SSR_API_URL: `http://127.0.0.1:${BACKEND_PORT}`,
     });
-    for (const [name, child] of [["後端", backend], ["前端", frontend]]) {
-      child.once("exit", (code) => {
-        if (!stopped) console.error(`✗ ${name}程序意外結束（code ${code}），記錄：${work}`);
-      });
-    }
+    let restarting = false;
+    const watchExit = (name, child) => child.once("exit", (code) => {
+      if (!stopped && !restarting) console.error(`✗ ${name}程序意外結束（code ${code}），記錄：${work}`);
+    });
+    let backend = startBackend();
+    watchExit("後端", backend);
+    watchExit("前端", frontend);
+    const restartBackend = async () => {
+      restarting = true;
+      const gone = new Promise((r) => backend.once("exit", r));
+      backend.kill("SIGTERM");
+      await gone;
+      children.splice(children.indexOf(backend), 1);
+      await new Promise((r) => setTimeout(r, RESTART_DOWN_MS));
+      restarting = false;
+      if (stopped) return;
+      backend = startBackend();
+      watchExit("後端", backend);
+    };
 
     // /api/bootstrap 回 200 或 401 都代表後端已 migrate 完（同 run.sh）。
     console.log("▸ 等後端 migrate（PGlite 第一次要跑全部 migration）…");
@@ -207,7 +227,7 @@ export async function startCloudStack({ skipBuild = false } = {}) {
     await waitFor(`${BASE}/api/bootstrap`, "同源轉發", [200, 401]);
     writeFileSync(join(work, "READY"), "");
     console.log(`✓ 整套就緒：${BASE}（暫存與記錄：${work}）`);
-    return { base: BASE, stop, work, browsersPath: browserShim(work) };
+    return { base: BASE, stop, restartBackend, work, browsersPath: browserShim(work) };
   } catch (e) {
     console.error(`✗ 起不來：${e instanceof Error ? e.message : e}`);
     for (const name of ["backend", "frontend"]) {
@@ -237,9 +257,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log("按 Ctrl-C 收掉。");
     await new Promise(() => {});
   } else {
+    // 測試用 `process.kill(E2E_STACK_PID, "SIGUSR2")` 重啟後端。
+    process.on("SIGUSR2", () => void stack.restartBackend());
     const child = spawn(command[0], command.slice(1), {
       stdio: "inherit",
-      env: { ...process.env, E2E_BASE: stack.base, E2E_CLOUD: "1", E2E_FEED_ORIGIN: `http://127.0.0.1:${PORT}`, TZ: BROWSER_TZ, ...(stack.browsersPath ? { PLAYWRIGHT_BROWSERS_PATH: stack.browsersPath } : {}) },
+      env: { ...process.env, E2E_STACK_PID: String(process.pid), E2E_BASE: stack.base, E2E_CLOUD: "1", E2E_FEED_ORIGIN: `http://127.0.0.1:${PORT}`, TZ: BROWSER_TZ, ...(stack.browsersPath ? { PLAYWRIGHT_BROWSERS_PATH: stack.browsersPath } : {}) },
     });
     code = await new Promise((r) => child.on("exit", (c, s) => r(c ?? (s ? 1 : 0))));
     await finish(code);

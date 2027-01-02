@@ -584,7 +584,8 @@ describe("「可以排進今天的」 in 待辦", () => {
     seed([taskRow("a", addDays(today, -1))]);
     renderTasks();
     await userEvent.click(within(await card(1)).getByRole("button", { name: "Edit a" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Won't do/ }));
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Won't do" }));
     await waitFor(() => expect(patches()).toEqual([["/api/tasks/a", { status: "cancelled" }]]));
     const toast = getAppState().toasts.find((x) => x.action?.label === "Undo")!;
     sendOrQueue.mockClear();

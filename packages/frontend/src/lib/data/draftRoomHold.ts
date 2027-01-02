@@ -187,8 +187,9 @@ roomSeam.install({
 
 export type RoomHold = {
   /** What the room says about storing the text: "unsaved" (not even in the room yet), "saving" (the room has it, the note does not),
-   *  "saved" (the note holds it). Never "saved" from anything but the server's word. */
-  status(status: Extract<RoomSaveStatus, "unsaved" | "saving" | "saved">): void;
+   *  "queued" (either of the two, and the room cannot be reached: kept on this device until it can), "saved" (the note holds it). Never
+   *  "saved" from anything but the server's word. */
+  status(status: Exclude<RoomSaveStatus, "held">): void;
   /** Freeze the text covered by this session before a reopened editor can type. `left`: what it had at that moment. */
   handoff(left: RoomLeft): void;
   /** Route an edit from outside the editor through the same update stream as typing. */

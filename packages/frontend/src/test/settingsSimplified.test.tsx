@@ -232,7 +232,7 @@ describe("the list", () => {
     open();
     // Trouble: the dot, whose name says what it means.
     const troubled = row("account");
-    expect(within(troubled).getByRole("img", { name: /Offline/ })).toHaveClass("settings-status-dot");
+    expect(within(troubled).getByRole("img", { name: /Can't reach your server/ })).toHaveClass("settings-status-dot");
     act(() => setOnline(true));
     cleanup();
     open();

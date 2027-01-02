@@ -2,6 +2,8 @@
 // is told in plain words (writeErrors) and the page keeps what it showed.
 
 import { formatLineTime, type DayItem } from "@onden/markdown";
+import { decodeTaskSpans } from "@onden/markdown/task-spans";
+import { taskOfBlock } from "./dayItemText";
 import { addToast, useTaskRows, getTask } from "../../../lib/appStore";
 import { t } from "../../../lib/i18n";
 import type { TimeSlot } from "./timelineSlots";
@@ -47,15 +49,21 @@ type Placement = { when_date: string | null; someday: boolean | null; time: stri
 /** Gives the task the clock time `slot` on `date` (the day too, if it was on another or none), then
  *  tells it with a 「復原」 that puts back what it had. The line in its note is rewritten by the
  *  server (syncTaskLine). False when the task is done, gone, or the write was refused. */
-export async function scheduleTaskAt(id: string, date: string, slot: TimeSlot): Promise<boolean> {
+export async function scheduleTaskAt(key: string, date: string, slot: TimeSlot): Promise<boolean> {
+  const { id, span } = taskOfBlock(key);
   const task = getTask(id);
   if (!task || task.status === "done") return false;
+  const spans = decodeTaskSpans(task.times);
+  if (span && spans) return (await import("./moveTaskToDay")).scheduleSpan(id, spans, span, date, slot);
   const before: Placement = { when_date: task.when_date ?? null, someday: task.someday ? true : null, time: task.time ?? null, until: task.until ?? null };
-  const moved = await writeTaskFields(id, { time: slot.time, until: slot.until, ...(before.when_date !== date || before.someday ? { when_date: date, someday: null } : {}) });
+  // A listed task is told the day too: a new time on a day that has one is added beside it, not written over it.
+  const moved = await writeTaskFields(id, { time: slot.time, until: slot.until, ...(task.times || before.when_date !== date || before.someday ? { when_date: date, someday: null } : {}) });
   if (!moved) return false;
+  // Listed: the day and time alone would add a time instead of taking the change back.
+  const back = spans ? { times: { from: decodeTaskSpans(getTask(id)?.times) ?? spans, to: spans } } : before;
   addToast(t("Planned for {time}", { time: formatLineTime(slot.time, slot.until) }), "success", {
     label: t("Undo"),
-    onClick: () => { void writeTaskFields(id, before); },
+    onClick: () => { void writeTaskFields(id, back); },
   });
   return true;
 }

@@ -3,7 +3,7 @@
 // describes, plus `任務/<標題>.md` for each task that has body text, linked from
 // its line. Nothing is written when the actor reads no standalone task.
 
-import { localDayId } from "../localDay.js";
+import { localDayId, spanNow } from "../localDay.js";
 import type { ActorCtx } from "../types.js";
 import type { ArchiveSink } from "./archiveStream.js";
 import { vaultName } from "./vaultPath.js";
@@ -52,6 +52,6 @@ export async function writeStandaloneTasks(out: ArchiveSink, options: {
     const finished = Date.parse(task.fields[DONE_AT_KEY] ?? "");
     items.push({ id: task.id, title: task.title, fields: task.fields, bodyLink, doneOn: done ? localDayId(new Date(Number.isNaN(finished) ? task.updated_at : finished)) : null });
   }
-  await out.addText(listPath, renderTaskList(items, { lang, today: localDayId(), exportedAt: new Date().toISOString() }));
+  await out.addText(listPath, renderTaskList(items, { lang, today: localDayId(), now: spanNow(), exportedAt: new Date().toISOString() }));
   return tasks.length;
 }

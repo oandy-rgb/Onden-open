@@ -55,7 +55,7 @@ function refusalSentence(code: string | null): string {
   if (code === DEVICE_ID_KEPT) return t("This computer's data was put back from a backup in a way that stops syncing. Join again to go on syncing.");
   if (code === "peer_hub_id_kept") return t("Your server was put back from a backup in a way that stops syncing. Restore it again the usual way to go on.");
   if (code && TWO_COPIES.includes(code)) return t("There may be two copies of this computer, or its data was put back to an earlier time. Syncing stopped.");
-  if (code === "bundle_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
+  if (code === "bundle_data_shape" || code === "join_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
   if (code === "peer_clock_apart") return t("This computer's clock and your server's are too far apart, so syncing is paused. Set this computer's time to automatic.");
   if (code === "peer_assumption_members") return t("Someone else is in this workspace now, so syncing between your devices is paused. It goes on by itself once they leave.");
   if (code === "peer_assumption_scope" || code === "peer_assumption_tables") return t("Syncing between your devices is paused for now. It goes on by itself once this is sorted out.");

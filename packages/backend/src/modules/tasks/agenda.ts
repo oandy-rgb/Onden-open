@@ -5,9 +5,10 @@
 import { pool } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
 import { readableScopeSql } from "../../services/readPolicy.js";
-import { TASK_COLUMNS_SQL, TASK_JOIN_SQL, taskBucketCaseSql, TASK_HOST_JOIN_SQL, TASK_HOST_LIVE_WHERE, type TaskRow } from "../../services/tasksStore.js";
+import { TASK_COLUMNS_SQL, TASK_JOIN_SQL, taskBucketCaseSql, TASK_HOST_JOIN_SQL, TASK_HOST_LIVE_WHERE, withSpanBucket, type TaskRow } from "../../services/tasksStore.js";
 
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { spanNow } from "../../localDay.js";
 const OPEN = ["todo", "doing"] as const;
 
 /** An agenda row: the task row plus its host note's title ("" for a
@@ -43,7 +44,8 @@ export async function taskAgenda(actor: ActorCtx | null, workspaceId: string) {
       ORDER BY w.value ASC NULLS LAST, t.created_at ASC`,
     params,
   );
-  const visible = rows.rows;
+  const now = spanNow();
+  const visible = rows.rows.map((row) => withSpanBucket(row, now));
   const buckets: Record<string, typeof visible> = {
     overdue: [], today: [], upcoming: [], waiting: [], later: [], unscheduled: [], scheduled: [],
   };

@@ -15,6 +15,8 @@ import { useT } from "../../../lib/i18n";
 import { QuickAddPanel } from "../../taskParts";
 import TimeGrid, { type GridDraft } from "./TimeGrid";
 import { scheduleTaskAt } from "./dayTaskWrites";
+import { taskOfBlock } from "./dayItemText";
+import { blockTimes } from "../../../lib/taskShown";
 import { putTaskOnDay } from "./moveTaskToDay";
 import type { PlacedSlot } from "./timelineSlots";
 
@@ -35,15 +37,17 @@ export default function TimelinePlanner({ enabled, phone, ...grid }: Props) {
   const popover = usePopover<HTMLDivElement>({ open: !!draft && !phone, onClose: close, placement: "bottom-start" });
 
   const dropTask = (id: string, date: string, slot: PlacedSlot | null) => {
-    const task = tasks.find((row) => row.id === id);
+    const task = tasks.find((row) => row.id === taskOfBlock(id).id);
     // A done task is not moved: its time is a record of when it was.
     if (!task || task.status === "done") return;
     return slot ? scheduleTaskAt(id, date, slot) : putTaskOnDay(id, date);
   };
   // A task with a start and an end (「22:00–23:00」) keeps its length when carried to another hour.
   const lengthOf = (id: string) => {
-    const task = tasks.find((row) => row.id === id);
-    const length = task?.time && task.until ? clockMinutes(task.until) - clockMinutes(task.time) : 0;
+    const { id: taskId, span } = taskOfBlock(id);
+    const task = tasks.find((row) => row.id === taskId);
+    const times = task && blockTimes(task, span);
+    const length = times?.time && times.until ? clockMinutes(times.until) - clockMinutes(times.time) : 0;
     return length > 0 ? length : null;
   };
 

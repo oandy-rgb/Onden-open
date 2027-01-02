@@ -123,6 +123,9 @@ describe.skipIf(!isTestDb)("which devices a person has (GET /api/me/devices)", (
     expect(await short(member)).toEqual([["server", null, false], ["connected", "Chrome · Android", true]]);
     const mine = await (await ask(member)).json() as MyDevices;
     expect(mine.addable).toBe(false);
+    // and may not start a copy of their own; nor may the owner while someone else is here
+    expect(mine.ownCopy).toBe("owner_only");
+    expect((await (await ask(owner)).json() as MyDevices).ownCopy).toBe("members");
   });
 
   it("refuses an AI token and a temporary session, and counts neither's connection", async () => {

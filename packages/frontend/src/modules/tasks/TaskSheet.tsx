@@ -1,21 +1,24 @@
-// The settings sheet of one task: the shared header row (「任務」 and a ✕ that only closes), then a circle that
-// finishes it and its title, where it lives, 何時做 as
-// pills, then one row each for 時間 / 截止 / 重複 / 提醒. A row shows what is set (grey 「未設定」
-// when nothing is) and opens its choices on a tap, one row at a time. Every pill is one write through
-// `actions.change`; the page moves the task to its tab as the row updates.
+// The sheet of one task (a bottom sheet on a phone, a dialog on a computer): a circle that finishes it, its
+// title, ⋯ and ✕; where it was written; 時間 (every time it is planned for); then 截止 and 提醒. Picking or
+// adding a time opens 「安排時間」: the next layer on a phone, a second column on a computer. What is done to the
+// task as a whole (先擱著, 不做了, 刪除…) is in ⋯. Every choice is one write through `actions.change`.
 
 import { useDismiss } from "../../hooks/useEscapeKey";
-import { useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
-import { DatePicker, Pressable, Select, Sheet, SheetHeader, TextField, SearchField, TimeField } from "../../components/ui";
+import { Suspense, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
+import { Button, DatePicker, Menu, MenuItem, Pressable, Sheet, SheetHeader, TextField, SearchField, TimeField, usePopover } from "../../components/ui";
+import type { PlannedSpan } from "@onden/markdown/task-spans";
+import { addToast } from "../../lib/appStore";
+import { ArrangeTime } from "../dayParts";
 import { ChoiceRow as Row } from "./ChoiceRow";
+import { Pill, RepeatRow } from "./RepeatRow";
+import { TaskTimes } from "./TaskTimes";
 import { requestFocus } from "../../lib/focus";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
-import { formatLineTime, parseRecur, isClockTime } from "@onden/markdown";
 import { addDays, dateTimeId } from "../../lib/localDate";
 import {
-  describeDay, isOpen, recurPreset, thisFriday, whenChanges, whenChoiceOf,
+  canAddSpan, describeDay, isOpen, sheetSpans, spanChanges, spansAfterShelving, thisFriday, undoSpanChanges, whenChanges,
   type TaskChanges, type TaskItem, type WhenChoice,
 } from "../../lib/tasks";
 import { dayLabel } from "./taskLabels";
@@ -26,7 +29,8 @@ import { useFieldDraft } from "../../hooks/useFieldDraft";
 export type NoteChoice = { id: string; title: string };
 
 export type TaskActions = {
-  change: (task: TaskItem, changes: TaskChanges) => void;
+  /** Resolves once the screen shows the change. */
+  change: (task: TaskItem, changes: TaskChanges) => unknown;
   complete: (task: TaskItem) => void;
   /** `blockRef`: the `^id` of the task's line, to open the note scrolled to it. */
   openNote: (noteId: string, blockRef?: string | null) => void;
@@ -48,38 +52,41 @@ type Props = {
   onClose: () => void;
 };
 
-function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <Pressable type="button" className={classNames("tk-pill", on && "tk-pill--on")} aria-pressed={on} onClick={onClick}>{children}</Pressable>;
-}
-
-function Group({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="tk-sheet-group" role="group" aria-label={label}>
-      <div className="tk-sheet-label">{label}{hint && <small>{hint}</small>}</div>
-      {children}
-    </div>
-  );
-}
-
-type RowId = "time" | "deadline" | "repeat" | "remind";
+type RowId = "deadline" | "remind";
 
 export default function TaskSheet({ task, today, notes, actions, onClose }: Props) {
   const t = useT();
-  const [pickingDate, setPickingDate] = useState<null | "when" | "deadline" | "remind">(null);
+  const [pickingDate, setPickingDate] = useState<null | "deadline" | "remind">(null);
   // Back and Esc fold the open month away first, then close the sheet.
   useDismiss(() => setPickingDate(null), pickingDate !== null);
-  const [customRecur, setCustomRecur] = useState(false);
   const [openRow, setOpenRow] = useState<RowId | null>(null);
   const [placing, setPlacing] = useState(false);
   const [noteQuery, setNoteQuery] = useState("");
+  // 「安排時間」: the day whose hours are shown and the time being edited; null: not open.
+  const [arranging, setArranging] = useState<{ date: string; spanId: string | null } | null>(null);
+  useDismiss(() => setArranging(null), arranging !== null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = usePopover<HTMLButtonElement>({ open: menuOpen, onClose: () => setMenuOpen(false), placement: "bottom-end" });
 
-  const when = whenChoiceOf(task, today);
+  const spans = sheetSpans(task);
   const change = (changes: TaskChanges) => actions.change(task, changes);
   const row = (id: RowId) => ({ open: openRow === id, unset: t("Not set"), onToggle: () => { setPickingDate(null); setOpenRow(openRow === id ? null : id); } });
-  // A ready-made choice is the whole answer: it writes and the row closes. Editors (a date, a clock, a custom
-  // rule) keep it open, and so does a repeat rule: how it counts is asked right under it.
-  const choose = (changes: TaskChanges) => { setPickingDate(null); setCustomRecur(false); setOpenRow(null); change(changes); };
-  const pickWhen = (choice: WhenChoice) => { setPickingDate(null); change(whenChanges(choice, today)); };
+  // A ready-made choice is the whole answer: it writes and the row closes. Editors (a date, a clock) keep it open.
+  const choose = (changes: TaskChanges) => { setPickingDate(null); setOpenRow(null); change(changes); };
+  const plan = (choice: WhenChoice) => change(whenChanges(choice, today));
+  const setSpans = (next: PlannedSpan[]) => {
+    if (next.length < spans.length) addToast(t("Time removed"), "success", { label: t("Undo"), onClick: () => { void change(undoSpanChanges(task, next)); } });
+    return change(spanChanges(task, next));
+  };
+  // Shelving takes every time still ahead off the task, so it gets the same 復原 as a deleted time.
+  const shelve = () => {
+    setArranging(null);
+    if (spans.length > 0) {
+      const left = spansAfterShelving(task);
+      addToast(t("Shelved"), "success", { label: t("Undo"), onClick: () => { void change({ ...undoSpanChanges(task, left), someday: false, evening: task.evening }); } });
+    }
+    void plan({ kind: "someday" });
+  };
   // The title typed so far, saved on Enter / leaving the box, and also when the sheet closes or the page is hidden
   // with it unsaved. It goes to the task it was typed on (the `change` of that render).
   const title = useFieldDraft<typeof change>({
@@ -106,13 +113,6 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
   const wallClock = task.remindAt && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(task.remindAt) ? task.remindAt : null;
   const remindDay = wallClock?.split("T")[0] ?? null;
   const remindTime = wallClock?.slice(11, 16) || "09:00";
-  const preset = recurPreset(task.recur);
-  const rule = task.recur ? parseRecur(task.recur) : null;
-  const unitText = { d: t("days"), w: t("weeks"), m: t("months") } as const;
-  const recurText = preset === "none" ? null
-    : preset === "1d" ? t("Every day") : preset === "1w" ? t("Every week") : preset === "1m" ? t("Every month")
-    : rule ? `${t("Every")} ${rule.n} ${unitText[rule.unit as keyof typeof unitText] ?? ""}`.trim() : t("Custom…");
-
   const matches = useMemo(() => {
     const q = noteQuery.trim().toLowerCase();
     return notes.filter((n) => !q || n.title.toLowerCase().includes(q)).slice(0, 8);
@@ -128,73 +128,75 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
     return `${dateText(day)} ${/\d{2}:\d{2}/.exec(clock)?.[0] ?? ""}`.trim();
   };
 
-  return (
-    <Sheet label={t("Edit {title}", { title: task.title })} className="tk-sheet-layer" onClose={onClose} cardClassName="tk-sheet" initialFocus="dialog">
-      <SheetHeader title={t("Task")} onClose={onClose} />
-      <div className="tk-sheet-top">
-        {/* The circle finishes the task; the header's ✕ only closes the sheet. Two different things, two different names. */}
-        <Pressable type="button" className="tk-box" aria-label={t("Mark as done")} title={t("Mark as done")} onClick={() => { actions.complete(task); onClose(); }}>
-          <span className="tk-box-mark" aria-hidden />
-        </Pressable>
-        <TextField
-          className="tk-sheet-title"
-          value={title.text}
-          aria-label={t("Task title")}
-          onChange={(e) => title.edit(e.target.value)}
-          onBlur={commitTitle}
-          onKeyDown={(e) => { if (isEnterKey(e)) { e.preventDefault(); commitTitle(); e.currentTarget.blur(); } }}
-        />
-      </div>
-      {fromNote ? (
+  const closeMenu = (run: () => void) => () => { run(); onClose(); };
+  // 「今晚」 and the shelf change the task's one day; a task planned more than once is arranged time by time.
+  const oneDay = !task.spans;
+  const moreMenu = (
+    <>
+      <Button ref={menu.anchor} variant="ghost" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t("More")} title={t("More")}
+        onClick={() => setMenuOpen((open) => !open)}><Ellipsis size={20} aria-hidden="true" /></Button>
+      {menuOpen && (
+        <Menu popover={menu} label={t("More")}>
+          {task.status !== "done" && <MenuItem onSelect={closeMenu(() => requestFocus(task.id))}>{t("Start focus")}</MenuItem>}
+          {isOpen(task.status) && oneDay && !task.evening && <MenuItem onSelect={() => { void plan({ kind: "evening" }); }}>{t("Do tonight")}</MenuItem>}
+          {isOpen(task.status) && (task.someday
+            ? <MenuItem onSelect={() => { void plan({ kind: "anytime" }); }}>{t("Back from the shelf")}</MenuItem>
+            : <MenuItem onSelect={shelve}>{t("Shelve for now")}</MenuItem>)}
+          {fromNote
+            ? actions.unplace && <MenuItem onSelect={closeMenu(() => actions.unplace!(task))}>{t("Take out of note")}</MenuItem>
+            : (
+              <>
+                {actions.place && <MenuItem onSelect={() => { setArranging(null); setPlacing(true); }}>{t("Put in a note…")}</MenuItem>}
+                <MenuItem onSelect={closeMenu(() => actions.openBody(task.id))}>{t("Write details")}</MenuItem>
+              </>
+            )}
+          {isOpen(task.status) && <MenuItem onSelect={closeMenu(() => actions.drop(task))}>{t("Won't do")}</MenuItem>}
+          <MenuItem danger onSelect={closeMenu(() => actions.remove(task))}>{t("Delete task")}</MenuItem>
+        </Menu>
+      )}
+    </>
+  );
+
+  const arrange = arranging && (
+    <Suspense fallback={null}>
+      <ArrangeTime taskId={task.id} spans={spans} date={arranging.date} selected={arranging.spanId} today={today} canAdd={canAddSpan(task)}
+        onShow={(date, spanId) => setArranging({ date, spanId })} onChange={setSpans}>
+        <RepeatRow task={task} change={change} />
+      </ArrangeTime>
+    </Suspense>
+  );
+
+  const main = (
+    <div className="tk-sheet-main">
+      <SheetHeader className="tk-sheet-head" onClose={onClose} actions={moreMenu} title={
+        <span className="tk-sheet-top">
+          {/* The circle finishes the task; the header's ✕ only closes the sheet. Two different things, two different names. */}
+          <Pressable type="button" className="tk-box" aria-label={t("Mark as done")} title={t("Mark as done")} onClick={() => { actions.complete(task); onClose(); }}>
+            <span className="tk-box-mark" aria-hidden />
+          </Pressable>
+          <TextField
+            className="tk-sheet-title"
+            value={title.text}
+            aria-label={t("Task title")}
+            onChange={(e) => title.edit(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => { if (isEnterKey(e)) { e.preventDefault(); commitTitle(); e.currentTarget.blur(); } }}
+          />
+        </span>
+      } />
+      {fromNote && (
         <Pressable type="button" className="tk-sheet-from" onClick={() => { onClose(); actions.openNote(task.noteId!, task.blockRef); }}>
           {t("From {title}", { title: task.noteTitle || t("Untitled") })}<ChevronRight size={16} aria-hidden />
         </Pressable>
-      ) : (
-        <p className="tk-sheet-source">{t("A standalone task.")}</p>
       )}
+      {task.someday && <p className="tk-sheet-source">{t("Shelved")}</p>}
 
-      <>
-        <Group label={t("When")} hint={t("Decides which page it shows up on")}>
-          <div className="tk-pills">
-          <Pill on={when === "today"} onClick={() => pickWhen({ kind: "today" })}>{t("Today")}</Pill>
-          <Pill on={when === "evening"} onClick={() => pickWhen({ kind: "evening" })}>{t("Tonight")}</Pill>
-          <Pill on={when === "tomorrow"} onClick={() => pickWhen({ kind: "tomorrow" })}>{t("Tomorrow")}</Pill>
-          <Pill on={when === "nextMonday"} onClick={() => pickWhen({ kind: "nextMonday" })}>{t("Next Monday")}</Pill>
-          <Pill on={when === "date" || pickingDate === "when"} onClick={() => setPickingDate(pickingDate === "when" ? null : "when")}>
-            {when === "date" ? dateText(task.whenDate) : t("Pick a date…")}
-          </Pill>
-          </div>
-          <div className="tk-pills tk-sheet-loose">
-            <span className="tk-sheet-loose-label">{t("No day")}</span>
-            <Pill on={when === "anytime"} onClick={() => pickWhen({ kind: "anytime" })}>{t("Anytime")}</Pill>
-            <Pill on={when === "someday"} onClick={() => pickWhen({ kind: "someday" })}>{t("Someday")}</Pill>
-          </div>
-        </Group>
-        {pickingDate === "when" && (
-          <DatePicker inline today={today} label={t("Pick a date…")} value={task.whenDate}
-            onChange={(date) => { if (date) pickWhen({ kind: "date", date }); }} />
-        )}
+      <TaskTimes task={task} spans={spans} today={today} selected={arranging?.spanId ?? null} canAdd={canAddSpan(task)}
+        onDay={(day) => { void plan({ kind: day }); }}
+        onArrange={(span) => setArranging({ date: span?.date ?? today, spanId: span?.id ?? null })} />
 
-        <div className="tk-sheet-rows">
-        {(task.whenDate || task.time ? (
-          <Row label={t("Time")} value={task.time ? formatLineTime(task.time, task.until) : null} {...row("time")}>
-            <div className="tk-sheet-custom">
-              <TimeField className="tk-sheet-input" hourLabel={t("Hour")} minuteLabel={t("Minute")} label={t("Starts at")} value={task.time ?? ""}
-                onChange={(v) => { if (isClockTime(v)) change({ time: v }); }} />
-              {task.time && (
-                <>
-                  <span>–</span>
-                  <TimeField className="tk-sheet-input" hourLabel={t("Hour")} minuteLabel={t("Minute")} label={t("Ends at")} value={task.until ?? ""}
-                    onChange={(v) => { if (isClockTime(v) && v > task.time!) change({ until: v }); else if (v === "") change({ until: null }); }} />
-                </>
-              )}
-              {task.time && <Pill on={false} onClick={() => choose({ time: null })}>{t("Clear")}</Pill>}
-            </div>
-          </Row>
-        ) : <p className="tk-sheet-example">{t("Pick a day first to give it a time.")}</p>)}
-
+      <div className="tk-sheet-rows">
         <Row label={t("Deadline")} value={deadline ? dateText(deadline) : null} {...row("deadline")}>
-          <p className="tk-sheet-example">{t("Never hides it; when close, it floats up to Today")}</p>
           <div className="tk-pills">
           <Pill on={deadlinePreset === "today"} onClick={() => choose({ deadline: today })}>{t("Today")}</Pill>
           <Pill on={deadlinePreset === "tomorrow"} onClick={() => choose({ deadline: addDays(today, 1) })}>{t("Tomorrow")}</Pill>
@@ -209,47 +211,6 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
               onChange={(date) => { if (date) change({ deadline: date }); }} />
           )}
         </Row>
-        </div>
-      </>
-
-      <div className="tk-sheet-rows">
-        <Row label={t("Repeat")} value={recurText} {...row("repeat")}>
-          <div className="tk-pills">
-          <Pill on={preset === "1d"} onClick={() => { setCustomRecur(false); change({ recur: "1d" }); }}>{t("Every day")}</Pill>
-          <Pill on={preset === "1w"} onClick={() => { setCustomRecur(false); change({ recur: "1w" }); }}>{t("Every week")}</Pill>
-          <Pill on={preset === "1m"} onClick={() => { setCustomRecur(false); change({ recur: "1m" }); }}>{t("Every month")}</Pill>
-          <Pill on={preset === "custom" || customRecur} onClick={() => setCustomRecur(!customRecur)}>{t("Custom…")}</Pill>
-          {task.recur && <Pill on={false} onClick={() => choose({ recur: null })}>{t("Clear")}</Pill>}
-          </div>
-        {(customRecur || preset === "custom") && (
-          <div className="tk-sheet-custom">
-            <span>{t("Every")}</span>
-            <TextField type="number" min={1} className="tk-sheet-input tk-sheet-input--n" aria-label={t("Repeat every")}
-              defaultValue={rule?.n ?? 2}
-              onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1) change({ recur: `${n}${rule?.unit ?? "d"}` }); }} />
-            <Select className="tk-sheet-input" aria-label={t("Repeat unit")} value={rule?.unit ?? "d"}
-              onChange={(e) => change({ recur: `${rule?.n ?? 2}${e.target.value}` })}>
-              <option value="d">{t("days")}</option>
-              <option value="w">{t("weeks")}</option>
-              <option value="m">{t("months")}</option>
-            </Select>
-          </div>
-        )}
-        {task.recur && (
-          <Group label={t("Count from")}>
-            <div className="tk-pills">
-            <Pill on={task.recurMode === "fixed"} onClick={() => change({ recur_mode: "fixed" })}>{t("On schedule")}</Pill>
-            <Pill on={task.recurMode === "after"} onClick={() => change({ recur_mode: "after" })}>{t("From completion")}</Pill>
-            </div>
-          </Group>
-        )}
-        {task.recur && (
-          <p className="tk-sheet-example">
-            {task.recurMode === "after" ? t("e.g. watering plants: the next one is a week after you finish this one") : t("e.g. paying the electricity bill: always on the same day, even if you pay late")}
-          </p>
-        )}
-        </Row>
-
         <Row label={t("Reminder")} value={task.remindAt ? remindLabel(task.remindAt) : null} {...row("remind")}>
           <div className="tk-pills">
           {(taskDay || remindPreset === "morning") && <Pill on={remindPreset === "morning"} onClick={() => choose({ remind_at: `${reminderDay}T09:00` })}>{t("That morning, 9:00")}</Pill>}
@@ -267,30 +228,6 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
           </>
         )}
         </Row>
-        </div>
-
-      <div className="tk-sheet-foot">
-        {task.status !== "done" && <Pressable type="button" onClick={() => { onClose(); requestFocus(task.id); }}>{t("Start focus")}</Pressable>}
-        {fromNote ? (
-          actions.unplace && (
-            <Pressable type="button" onClick={() => { actions.unplace!(task); onClose(); }}>
-              {t("Take out of note")}<small>{t("Its line leaves the note; it becomes a standalone task")}</small>
-            </Pressable>
-          )
-        ) : (
-          <>
-            {actions.place && <Pressable type="button" aria-expanded={placing} onClick={() => setPlacing(!placing)}>{t("Put in a note…")}</Pressable>}
-            <Pressable type="button" onClick={() => { onClose(); actions.openBody(task.id); }}>{t("Write details")}</Pressable>
-          </>
-        )}
-        {isOpen(task.status) && (
-          <Pressable type="button" onClick={() => { actions.drop(task); onClose(); }}>
-            {t("Won't do")}<small>{t("Crossed out, not deleted")}</small>
-          </Pressable>
-        )}
-        <Pressable type="button" className="tk-sheet-delete" onClick={() => { actions.remove(task); onClose(); }}>
-          {t("Delete task")}{task.blockRef && <small>{t("Its line leaves the note too")}</small>}
-        </Pressable>
       </div>
       {placing && actions.place && (
         <div className="tk-sheet-notes">
@@ -302,6 +239,24 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
           </ul>
         </div>
       )}
+    </div>
+  );
+
+  // On a narrow card 「安排時間」 is the next layer, with this back to the task; on a wide one it sits beside it (tasks.css).
+  const back = <Button variant="icon" aria-label={t("Back")} onClick={() => setArranging(null)}><ChevronLeft size={20} aria-hidden="true" /></Button>;
+
+  return (
+    <Sheet label={t("Edit {title}", { title: task.title })} className="tk-sheet-layer" onClose={onClose}
+      cardClassName={classNames("tk-sheet", arranging && "tk-sheet--split")} initialFocus="dialog">
+      <div className="tk-sheet-columns">
+        {main}
+        {arrange && (
+          <div className="tk-sheet-side">
+            <div className="tk-sheet-layer-head">{back}<h2 className="ui-sheet-header__title">{t("Plan times")}</h2></div>
+            {arrange}
+          </div>
+        )}
+      </div>
     </Sheet>
   );
 }

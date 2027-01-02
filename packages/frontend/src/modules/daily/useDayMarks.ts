@@ -2,12 +2,13 @@
 // body is still loading counts until it says otherwise), hollow = a day with a task scheduled on it.
 // The Journal page draws them from this.
 
+import { decodeTaskSpans } from "@onden/markdown/task-spans";
 import { useMemo } from "react";
 import { nodeNeedsBody } from "../../lib/api";
 import { useAllNodes } from "../../lib/appStore";
 import { useWorkspaceTasksRead } from "../../lib/data";
 import { personalSpaceId } from "../../lib/spaces";
-import { fromNodeTask } from "../../lib/tasks";
+import { drawnSpans, fromNodeTask } from "../../lib/tasks";
 import { dayNotesByDate, parentsWithCaptures } from "./journal";
 
 export function useDayMarks(tasksOn: boolean) {
@@ -25,8 +26,11 @@ export function useDayMarks(tasksOn: boolean) {
     const set = new Set<string>();
     if (!tasksOn) return set;
     for (const task of tasks) {
-      const date = fromNodeTask(task).when_date;
-      if (date && task.status !== "cancelled") set.add(date);
+      if (task.status === "cancelled") continue;
+      // Every day it has a time drawn on (as the day's blocks, lib/tasks drawnSpans); else its one day.
+      const spans = decodeTaskSpans(task.times);
+      const dates = spans ? drawnSpans(task, spans).map((span) => span.date) : [fromNodeTask(task).when_date];
+      for (const date of dates) if (date) set.add(date);
     }
     return set;
   }, [tasks, tasksOn]);

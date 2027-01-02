@@ -146,7 +146,12 @@ export const SCREENS = [
     await open(h, note(IDS.parent));
     await click(h.page.getByRole("button", { name: "更多動作" }), "更多動作"); await settle(h);
   } },
-  { id: "info-related", name: "資訊欄：有關", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "有關"); } },
+  { id: "info-related", name: "資訊欄：有關", async go(h) {
+    await open(h, note(IDS.long));
+    await openInfo(h);
+    // With no AI the panel is 「有關」 alone and draws no tabs. Not found is a failure, not a skip: a skip left this screen unmeasured.
+    await h.page.locator(`.info-panel[data-note-id="${IDS.long}"] .note-margin`).waitFor({ state: "visible", timeout: 30_000 });
+  } },
   { id: "tree-expanded", name: "側欄筆記樹：展開、選取、長標題", async go(h) {
     await open(h, note(IDS.childB));
     await goList(h);
@@ -355,10 +360,13 @@ async function openCreate(h) {
   await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
 }
 
-async function infoTab(h, name) {
+async function openInfo(h) {
   const toggle = h.page.getByRole("button", { name: "資訊", exact: true }).first();
   if (h.phone) { await click(toggle, "資訊"); await settle(h); }
   else if ((await toggle.getAttribute("aria-pressed").catch(() => null)) === "false") { await toggle.click(); await settle(h); }
+}
+async function infoTab(h, name) {
+  await openInfo(h);
   await click(h.page.getByRole("tab", { name }), `資訊欄的「${name}」`);
   await settle(h);
 }

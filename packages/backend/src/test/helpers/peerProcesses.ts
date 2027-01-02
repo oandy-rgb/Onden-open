@@ -8,8 +8,11 @@ import { UNFINISHED_TRANSPORT_TEST } from "../../services/peerAdmission.js";
 
 export const PASSWORD = "a long password for the owner";
 
-/** The variables that keep a child's backend from thinking it runs under this test runner, and keep its log short. */
-export const QUIET_CHILD = { VITEST: "", VITEST_WORKER_ID: "", ONDEN_TEST_DB_KEEP: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn" };
+/** The variables that keep a child's backend from thinking it runs under this test runner, keep its log short, and have it say which port it got (announcePort.mjs). */
+export const QUIET_CHILD = {
+  VITEST: "", VITEST_WORKER_ID: "", ONDEN_TEST_DB_KEEP: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn",
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${new URL("./announcePort.mjs", import.meta.url).href}`].filter(Boolean).join(" "),
+};
 
 /** The transport switched on in a throwaway process: ONDEN_PEER_TRANSPORT, and the startup guard's test-only variable for the time before batches 1–6 of the
  *  permanent-delete redesign are merged (services/peerAdmission.ts UNFINISHED_TRANSPORT_TEST; never set on a server or a device). */
@@ -23,25 +26,50 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+/** Another program holds the port a test chose for its process (freePort lets go of it before the process starts, and another test file can get it). */
+export class PortTaken extends Error {}
+
+/** `start` on a port of this machine that was free, and on another one while the port turns out to be taken. For a process nothing knows the address of yet. */
+export async function onAFreePort<T>(start: (port: number) => Promise<T>): Promise<{ port: number; started: T }> {
+  for (let attempt = 1; ; attempt++) {
+    const port = await freePort();
+    try { return { port, started: await start(port) }; } catch (error) { if (!(error instanceof PortTaken) || attempt === 3) throw error; }
+  }
+}
+
+/** Until `proc` (started with QUIET_CHILD, its output collected in `log`) answers at `base`. An answer on that port before `proc` says it listens there is
+ *  another program's, and is not asked for. */
 export async function waitForHealth(base: string, proc: ChildProcess, log: string[]): Promise<void> {
+  const port = new URL(base).port;
+  const said = (what: "listening" | "taken") => log.join("").includes(`[test-server] ${what} ${port}\n`);
   const end = Date.now() + 600_000;
   while (Date.now() < end) {
+    if (said("taken")) {
+      proc.kill("SIGKILL");
+      throw new PortTaken(`another program holds port ${port}`);
+    }
     // PGlite's start-up failure prints its whole wasm module on one line: the lines around it say what went wrong
     if (proc.exitCode !== null) throw new Error(`the process left (${proc.exitCode}):\n${log.join("").split("\n").filter((l) => l.length < 2000).join("\n").slice(-4000)}`);
-    try { if ((await fetch(`${base}/health`)).ok) return; } catch { /* not listening yet */ }
+    if (said("listening")) {
+      try { if ((await fetch(`${base}/health`)).ok) return; } catch { /* not answering yet */ }
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`no answer from ${base}:\n${log.join("").slice(-4000)}`);
 }
 
+/** The variables that say where a centre listens and is reached. */
+export function centreAddressOf(port: number) {
+  const base = `http://127.0.0.1:${port}`;
+  return { PORT: String(port), BETTER_AUTH_URL: base, CORS_ORIGIN: base };
+}
+
 /** A centre's environment (server.ts; not "test": server.ts does not boot under NODE_ENV=test), listening on `port` of this machine only. */
 export function centreEnvOf(port: number): NodeJS.ProcessEnv {
-  const base = `http://127.0.0.1:${port}`;
   return {
-    ...process.env, ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST,
-    NODE_ENV: "development", PORT: String(port), ONDEN_LISTEN_HOST: "127.0.0.1",
-    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
-    BETTER_AUTH_URL: base, CORS_ORIGIN: base, ONDEN_SIGNUP: "first-only",
+    ...process.env, ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST, ...centreAddressOf(port),
+    NODE_ENV: "development", ONDEN_LISTEN_HOST: "127.0.0.1",
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"), ONDEN_SIGNUP: "first-only",
   };
 }
 

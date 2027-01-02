@@ -11,6 +11,7 @@
 import { taskBucket } from "@onden/markdown";
 import type { NodeTask } from "../api";
 import { dateIdAt } from "../localDate";
+import { taskShown } from "../taskShown";
 
 export type JournalTask = {
   id: string;
@@ -31,9 +32,11 @@ type TaskFields = Partial<{ when_date: string | null; evening: boolean; someday:
 export const taskDay = (stored: string): string => stored.slice(0, 10);
 
 export function fromNodeTask(task: NodeTask & TaskFields): JournalTask {
+  // A task planned more than once is on the day of its next time.
+  const when = task.times ? taskShown(task).when : task.when_date ? taskDay(task.when_date) : null;
   return {
     id: task.id, title: task.title, status: task.status,
-    when_date: task.when_date ? taskDay(task.when_date) : null,
+    when_date: when,
     evening: task.evening ?? false, someday: task.someday ?? false,
     recur: task.recur ?? null, updated_at: task.updated_at ?? null,
   };

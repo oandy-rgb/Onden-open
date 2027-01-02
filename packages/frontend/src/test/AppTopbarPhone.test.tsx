@@ -46,7 +46,7 @@ describe("the phone's 更多", () => {
 
   it("offline or waiting: a dot, and the button says why", () => {
     const { container } = renderPhoneBar(false);
-    expect(more()).toHaveAccessibleName("More — Offline — changes save locally");
+    expect(more()).toHaveAccessibleName("More — Can't reach your server. This device only connects to it.");
     expect(container.querySelector(".mobile-nav-trouble")).not.toBeNull();
     act(() => setPending(2));
     expect(more().getAttribute("aria-label")).toContain("2 changes will sync on reconnect");
@@ -84,6 +84,6 @@ describe("AppTopbar on desktop", () => {
 
   it("offline: the avatar says so", () => {
     renderTopbar(false);
-    expect(screen.getByRole("img", { name: "Offline — changes save locally" })).toHaveClass("user-badge--offline");
+    expect(screen.getByRole("img", { name: "Can't reach your server. This device only connects to it." })).toHaveClass("user-badge--offline");
   });
 });

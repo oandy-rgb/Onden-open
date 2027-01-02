@@ -77,9 +77,11 @@
 // docs/agents/decisions-core-sync.md 「壞掉的 service worker 怎麼自救」.
 
 // A device that keeps its own copy of the notes runs another program, served beside this one with a worker of its own
-// (src/lib/deviceMode.ts, which has the same two values). Its choice is that the cache OWN_COPY exists.
+// (src/lib/deviceMode.ts and src/lib/ownCopyHandoff.ts have the same two values). Its choice is that the cache OWN_COPY exists.
 const OWN_COPY = "onden-own-copy";
 const OWN_COPY_PATH = "/own/";
+// The browser version's page that sets the own copy up, before there is a choice (src/lib/deviceMode.ts KEEP_PARAM): left to the network.
+const KEEP_PARAM = "keep";
 // The addresses that open a program. This worker sees the second only while the other program's own worker is not installed.
 const APP_ADDRESSES = new Set(["/", "/own", OWN_COPY_PATH, "/own/index.html"]);
 
@@ -124,6 +126,9 @@ async function store(request, response) {
   try {
     const cache = await caches.open(CACHE);
     await cache.put(request, response);
+    // A device that chose its own copy keeps none of these. Asked after the put: the page being left may still be saving
+    // when "/" is sent to the other program, and the choice is made before that redirect deletes the cache.
+    if (await caches.has(OWN_COPY)) await caches.delete(CACHE);
   } catch { /* quota or an uncacheable response: keep serving from the network */ }
 }
 
@@ -202,7 +207,7 @@ self.addEventListener("install", (event) => {
   // Each file on its own: one missing file must not leave the shell uncached.
   event.waitUntil(Promise.all([
     seedShell(),
-    caches.open(CACHE).then((cache) => Promise.all(PRECACHE.map((url) => cache.add(url).catch(() => {})))),
+    ...PRECACHE.map((url) => fetch(url).then((response) => store(url, response)).catch(() => {})),
   ]));
   self.skipWaiting();
 });
@@ -294,6 +299,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate" && APP_ADDRESSES.has(url.pathname)) {
     event.respondWith(caches.has(OWN_COPY).then((own) => {
       const chosen = own ? OWN_COPY_PATH : OFFLINE_URL;
+      if (!own && url.pathname === OWN_COPY_PATH && url.searchParams.has(KEEP_PARAM)) return fetch(request);
       if (url.pathname !== chosen) {
         // The files kept for the server page are not left behind: coming back takes the server, which sends them again.
         if (own) event.waitUntil(caches.delete(CACHE));

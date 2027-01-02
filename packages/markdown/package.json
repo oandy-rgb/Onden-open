@@ -67,6 +67,14 @@
       "types": "./src/noteSchedule.ts",
       "default": "./dist/noteSchedule.js"
     },
+    "./task-spans-edit": {
+      "types": "./src/taskSpanEditEntry.ts",
+      "default": "./dist/taskSpanEditEntry.js"
+    },
+    "./task-spans": {
+      "types": "./src/taskSpansEntry.ts",
+      "default": "./dist/taskSpansEntry.js"
+    },
     "./full": {
       "types": "./src/full.ts",
       "default": "./dist/full.js"

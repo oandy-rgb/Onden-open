@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { TASK_TITLE_MAX, isCalendarDay, isClockTime } from "@onden/markdown";
+import { isTaskSpansValue } from "@onden/markdown/task-spans";
 import { isDueDate, isRecurMode, isRemindAt, isValidRecur } from "./recurrence.js";
 
 export const whenDateField = z.string().refine(isCalendarDay, "when_date must be a real day: YYYY-MM-DD");
@@ -41,6 +42,7 @@ const attributeValidators: Record<string, z.ZodType> = {
   _task_remind_at: remindAtField,
   _task_time: timeField,
   _task_until: timeField,
+  _task_times: z.string().refine(isTaskSpansValue, "times must be a list of {id, date, start?, end?}"),
   _task_done_at: z.string().refine((value) => !Number.isNaN(Date.parse(value)), "done_at must be a time"),
   _task_evening: z.enum(["true", "false"]),
   _task_someday: z.enum(["true", "false"]),

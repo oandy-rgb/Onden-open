@@ -1,0 +1,21 @@
+/* 「安排時間」: the words, the days, the picked time, the day's hours, the repeat rule, in that order. */
+.arrange { display: flex; flex-direction: column; gap: var(--ac-space-4); min-width: 0; min-height: 0; }
+.arrange-words { width: 100%; box-sizing: border-box; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); border: 0; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); color: var(--ac-ink); font: inherit; }
+.arrange-words:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
+.arrange-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-2); min-height: var(--ac-tap); font-variant-numeric: tabular-nums; }
+.arrange-chosen .tk-sheet-input { margin: 0; padding-inline: var(--ac-space-1); }
+.arrange-chosen .arrange-delete { margin-left: auto; }
+.arrange-untimed[aria-pressed="true"] { background: var(--ac-selected); }
+/* A fixed height: the hours scroll inside, the words and the days stay. */
+.arrange .tg { flex: none; height: 320px; border: 0; background: var(--ac-overlay-subtle); }
+.arrange .tg-head { display: none; }
+/* Everything but this task's own times is there to be seen, not used. Another task's block takes its tap and adds
+   nothing; a subscribed event or a course lets a tap through to the hour. */
+.arrange .day-block.is-fixed { opacity: var(--ac-opacity-disabled); }
+.arrange .ext-block, .arrange .tg-underlay > * { opacity: var(--ac-opacity-disabled); pointer-events: none; }
+/* The page's fade at the foot of a phone list (phonePage.css) would lie across these hours. */
+:root:has(.phone-page-head) .arrange .tg::after { content: none; }
+.arrange .day-block-focus { display: none; }
+/* The mark over the picked block only outlines it: the block keeps its words and its drag. */
+.arrange .day-block-slot--draft { pointer-events: none; background: transparent; }
+.arrange .day-block-slot--draft > * { visibility: hidden; }

@@ -21,7 +21,7 @@ import { liveNodeSql } from "../../spine/nodeSql.js";
 export async function syncTaskLine({ workspaceId, taskId, status, time, actor }: TaskLineChange): Promise<void> {
   const row = (await q<{ note_id: string; block_ref: string }>(
     `SELECT b.note_id, b.block_ref FROM block_nodes b JOIN content_nodes n ON n.id = b.note_id
-      WHERE b.workspace_id = $1 AND b.task_id = $2 AND b.hidden_at IS NULL AND ${liveNodeSql("n")}
+      WHERE b.workspace_id = $1 AND b.task_id = $2 AND ${liveNodeSql("n")}
       FOR UPDATE OF n`, [workspaceId, taskId],
   )).rows[0];
   if (!row) return;
@@ -30,6 +30,7 @@ export async function syncTaskLine({ workspaceId, taskId, status, time, actor }:
   const view = await shownNoteBlocks(workspaceId, row.note_id);
   if (!view) return;
   const line = { ...row, markdown: view.markdown };
+  // Whether the line is in the note is read from its text: the row of a line put back in the save under way still says hidden (services/blockNodes.ts).
   const block = view.blocks.find((b) => b.ref === line.block_ref);
   if (!block) return;
   // A `{task}` line that never got a box (tagged before the box came with the tag, or written by AI / an import)

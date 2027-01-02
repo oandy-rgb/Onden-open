@@ -60,7 +60,7 @@ export type Rules = {
   cumulativeMarks: boolean;
   /** A room that finds a save is the text it was holding marks those edits received. */
   markRecognised: boolean;
-  /** A writer whose mark is past the last edit of it the record holds makes the delivery "unknown". */
+  /** A mark past the last edit the record holds of its writer, or of one it took over, makes the delivery "unknown". */
   markPastRecord: boolean;
   /** A new page claims as its own the words the old record does not draw only when that record never had anything to do with a room. */
   roomTailNotClaimed: boolean;
@@ -400,8 +400,9 @@ export class TypingServer {
     }
 
     const stoppedOf = this.rules.stoppedAnywhere ? [...writers] : [typing.writer];
-    // a mark past the record's last edit: the server holds words this record does not say it has, and they may be on its screen
-    const past = this.rules.markPastRecord && [...writers].some((w) => (this.visible(w)?.n ?? 0) > lastOf(typing, w));
+    // a mark past the record's last edit: the server holds words of this page (or one it took over from) this record does not say it has, and they
+    // may be on its screen
+    const past = this.rules.markPastRecord && [typing.writer, ...typing.after].some((w) => (this.visible(w)?.n ?? 0) > lastOf(typing, w));
     const reopened = this.followed.has(typing.writer) && last > this.mine(typing.writer, actor.actorId);
     if (stoppedOf.some((w) => this.stopped.has(w)) || past || reopened || [...writers].some((w) => this.unknown(w))) return { status: "unusable" };
     // the order: a writer in `after` with no mark, or with less than the record has of it, is delivered first

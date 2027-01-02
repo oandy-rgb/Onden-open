@@ -687,6 +687,8 @@ test("article links follow one tap while mouse and keyboard still preview on the
         await tab.locator(`.s-backlinks a[data-note="${course.id}"]`).tap();
         await expect(tab.locator("article h1")).toHaveText(source);
       }
+      // The words show before the page's program runs, and only the program hears the keyboard reach the link.
+      await tab.waitForLoadState("load");
       await tab.keyboard.press("Tab");
       await link.focus();
       await expect(card.locator(".s-preview__title")).toHaveText(target);

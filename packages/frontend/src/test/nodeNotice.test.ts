@@ -42,6 +42,12 @@ describe("the save line of one of the owner's devices", () => {
     expect(nodeLine(saved, send(sync({ standing: "stopped", refusal: "peer_revoked" })), true, NOW).trouble).toMatch(/removed from your devices/);
   });
 
+  it("the server unreachable with nothing waiting says what is written stays here, only where the browser promised to keep it", () => {
+    const unreachable = send(sync({ standing: "retrying", refusal: "peer_unreachable", unsent: 0 }));
+    expect(nodeLine(saved, unreachable, true, NOW).trouble).toBe("Can't reach your server. What you write is kept on this device.");
+    expect(nodeLine(saved, unreachable, false, NOW).trouble).not.toMatch(/is kept on this device/);
+  });
+
   it("a change that could not be kept in this browser says so first: it is on neither", () => {
     const line = nodeLine({ ...saved, failed: true } as BridgeSaveState, send(sync({})), true, NOW);
     expect(line.trouble).toMatch(/could not be saved in this browser.*not on your server yet either/);

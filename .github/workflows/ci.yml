@@ -1417,6 +1417,8 @@ jobs:
           # this device at the server's own address, beside the server's page (/own/): the two Service Workers, a new deploy, both ways round
           PUBLIC_API_BASE_URL= npm run build --workspace=packages/frontend
           node packages/frontend/e2e/browser-app/ownCopySameAddress.mjs
+          # the same two programs, through the screens: there and back from Settings › My devices (the same two builds)
+          node packages/frontend/e2e/browser-app/chooseOwnCopy.mjs
 
   # The WebKit / iPhone / iPad scan (playwright.webkit-scan.config.ts, the specs in e2e/webkitScanSpecs.ts) on the same stack as
   # the full-stack E2E. "E2E" in the name: the report counts reds already in known-red-baseline.json instead of listing them.

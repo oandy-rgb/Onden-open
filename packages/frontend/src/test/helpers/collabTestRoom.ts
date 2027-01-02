@@ -6,6 +6,7 @@ import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract
 import { createRoomEngine } from "../../../../backend/src/modules/collab/engine";
 import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { editsOfChanges } from "@onden/markdown/replay";
+import { TYPING_MAX_UPDATES } from "@onden/markdown/contract";
 import type { CollabTransport } from "../../modules/collab/session";
 
 type Handlers = { frame: (frame: CollabFrame) => void; down: () => void; up: () => void };
@@ -21,6 +22,8 @@ export class TestRoom {
   answers: string[] = [];
   /** Make the next calls fail like this. */
   failSend: "offline" | "behind" | "refused" | "gone" | null = null;
+  /** The same for the answer to "still here?". */
+  failHere: "offline" | "behind" | "refused" | "gone" | null = null;
   failJoin = false;
   private stored = 0;
   private clients = 0;
@@ -84,6 +87,8 @@ export class TestRoom {
       },
       send: async (_note, clientId, version, changes, key) => {
         this.sends.push({ clientId, version, key, changes });
+        // (as the route reads it: routes.ts typingBody)
+        if (changes.length > TYPING_MAX_UPDATES) throw Object.assign(new Error("invalid_body"), { collab: "behind" });
         if (this.failSend === "offline") throw new Error("offline");
         if (this.failSend) throw Object.assign(new Error(this.failSend), { collab: this.failSend });
         const repeated = this.seenKeys.get(key);
@@ -97,7 +102,11 @@ export class TestRoom {
         return { version: r.version };
       },
       cursor: async () => ({ placed: true }),
-      here: async (_note, clientId) => { this.answers.push(clientId); },
+      here: async (_note, clientId) => {
+        if (this.failHere === "offline") throw new Error("offline");
+        if (this.failHere) throw Object.assign(new Error(this.failHere), { collab: this.failHere });
+        this.answers.push(clientId);
+      },
       leave: (_note, clientId) => { this.leaves.push(clientId); this.streams.delete(clientId); },
       openStream: (_note, clientId, since, handlers) => {
         const stream = { handlers, pending: [] as CollabFrame[] };

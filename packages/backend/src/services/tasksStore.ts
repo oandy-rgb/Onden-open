@@ -56,7 +56,8 @@ import { readableScopeSql } from "./readPolicy.js";
 import type { namingNotesFollow } from "./spaces.js";
 import { localDayId } from "../localDay.js";
 import type { finishNewNote } from "./newNoteDerived.js";
-import { UPCOMING_DAYS, derivedIdName, freeFormType, isCalendarDay, isUuid, type TaskStatus } from "@onden/markdown";
+import { UPCOMING_DAYS, derivedIdName, freeFormType, isCalendarDay, isUuid, taskBucket, type TaskStatus } from "@onden/markdown";
+import { shownTaskTimes, type SpanNow } from "@onden/markdown/task-spans";
 import { derivedId } from "./derivedIds.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -94,6 +95,8 @@ export type TaskRow = {
   time: string | null;
   /** HH:MM it ends. */
   until: string | null;
+  /** Its list of times (@onden/markdown taskSpans), once it has been given a second one; the fields above then spell one of them. */
+  times: string | null;
   /** ISO instant it was completed; null unless its status is done. */
   done_at: string | null;
   /** The `^id` of its line in the host note, when it is a line of it. */
@@ -127,6 +130,7 @@ export const TASK_JOIN_SQL = `
     LEFT JOIN node_attributes ra0 ON ra0.node_id = t.id AND ra0.key = '${K.remindAt}'
     LEFT JOIN node_attributes tm0 ON tm0.node_id = t.id AND tm0.key = '${K.time}'
     LEFT JOIN node_attributes un0 ON un0.node_id = t.id AND un0.key = '${K.until}'
+    LEFT JOIN node_attributes ts0 ON ts0.node_id = t.id AND ts0.key = '${K.times}'
     LEFT JOIN LATERAL (SELECT task_twins_of(t.workspace_id, t.id) AS ids) twn ON true
     CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN w0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.when}') END AS value) w
     CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN ev0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.evening}') END AS value) ev
@@ -137,6 +141,7 @@ export const TASK_JOIN_SQL = `
     CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN ra0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.remindAt}') END AS value) ra
     CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN tm0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.time}') END AS value) tm
     CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN un0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.until}') END AS value) un
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN ts0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.times}') END AS value) ts
     LEFT JOIN node_attributes da ON da.node_id = t.id AND da.key = '${K.doneAt}'`;
 
 /** The host of a task row, which must be alive when there is one: a task in a
@@ -156,7 +161,7 @@ export const TASK_COLUMNS_SQL = `
          COALESCE(sd.value = 'true', false) AS someday,
          dl.value AS deadline, r.value AS recur,
          COALESCE(rm.value, 'fixed') AS recur_mode, ra.value AS remind_at,
-         tm.value AS time, un.value AS until, da.value AS done_at,
+         tm.value AS time, un.value AS until, ts.value AS times, da.value AS done_at,
          (SELECT b.block_ref FROM block_nodes b WHERE b.task_id = t.id AND b.hidden_at IS NULL AND ${presentNoteIdSql("b.detached_note_id")} IS NULL) AS block_ref,
          t.space_id, COALESCE(btrim(t.markdown), '') <> '' AS has_body,
          t.created_at, t.updated_at`;
@@ -186,6 +191,13 @@ export function taskBucketCaseSql(today: string = localDayId()): string {
               WHEN w.value <= to_char('${today}'::date + ${UPCOMING_DAYS}, 'YYYY-MM-DD') THEN 'upcoming'
               ELSE 'scheduled'
             END`;
+}
+
+/** The bucket of a row taskBucketCaseSql could not judge: a task planned more than once goes by its next time
+ *  (@onden/markdown shownTaskTimes), not by the day stored on it. */
+export function withSpanBucket<T extends TaskRow & { bucket: string }>(row: T, now: SpanNow): T {
+  if (!row.times) return row;
+  return { ...row, bucket: taskBucket({ status: row.status, when: shownTaskTimes({ ...row, when: row.when_date }, now).when, someday: row.someday }, now.day) };
 }
 
 /** SQL fragment excluding task nodes from a node listing (bootstrap's general
@@ -289,6 +301,7 @@ export type TaskFields = {
   remindAt?: string | null;
   time?: string | null;
   until?: string | null;
+  times?: string | null;
   /** ISO instant; a task created done without one is stamped now. */
   doneAt?: string | null;
 };
@@ -313,6 +326,7 @@ export function taskFieldsOfAttributes(attributes: ReadonlyArray<{ key: string; 
     remindAt: get(K.remindAt) ?? (legacyDue?.includes("T") ? legacyDue : null),
     time: get(K.time),
     until: get(K.until),
+    times: get(K.times),
     doneAt: get(K.doneAt),
   };
 }
@@ -380,7 +394,7 @@ export async function setTaskFieldsTx(workspaceId: string, id: string, fields: O
   const text: [string, string | null | undefined][] = [
     [K.when, fields.when], [K.deadline, fields.deadline], [K.recur, fields.recur],
     [K.recurMode, fields.recurMode === "fixed" ? null : fields.recurMode], [K.remindAt, fields.remindAt],
-    [K.time, fields.time], [K.until, fields.until], [K.doneAt, fields.doneAt],
+    [K.time, fields.time], [K.until, fields.until], [K.times, fields.times], [K.doneAt, fields.doneAt],
   ];
   const flags: [string, boolean | undefined][] = [[K.evening, fields.evening], [K.someday, fields.someday]];
   for (const [key, value] of text) if (value !== undefined) await setTaskAttrTx(workspaceId, id, key, value);
@@ -685,7 +699,7 @@ export async function refreshTwinPairs(workspaceId: string): Promise<void> {
  *  for a field the later write removed. Null when it has no twin (its own rows are what is read). For a reader that lists a note's attributes (an agent's
  *  get_node). */
 export async function shownTaskFieldsWithTwins(workspaceId: string, nodeId: string): Promise<Map<string, string | null> | null> {
-  const keys = [K.when, K.evening, K.someday, K.deadline, K.recur, K.recurMode, K.remindAt, K.time, K.until];
+  const keys = [K.when, K.evening, K.someday, K.deadline, K.recur, K.recurMode, K.remindAt, K.time, K.until, K.times];
   const rows = (await sql<{ key: string; value: string | null; twins: boolean }>`
     SELECT k AS key, task_field_shown(${workspaceId}::uuid, ${nodeId}::uuid, tw.ids, k) AS value, tw.ids IS NOT NULL AS twins
       FROM (SELECT task_twins_of(${workspaceId}::uuid, ${nodeId}::uuid) AS ids) tw CROSS JOIN unnest(ARRAY[${sql.join(keys)}]::text[]) k`.execute(db)).rows;

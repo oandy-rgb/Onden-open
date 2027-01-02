@@ -334,7 +334,7 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
     mocks.myDevices.mockResolvedValue(serverPage([], [connected("Chrome · Android", true), connected(null, false, "browser")]));
     render(<MyDevicesSetting />);
     const list = await screen.findByRole("list", { name: "My devices" });
-    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["onden.example.ts.netServer", "Chrome · AndroidThis device", "Browser"]);
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["onden.example.ts.netServer", "Connected to the server", "Chrome · AndroidThis device", "Browser"]);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByText(/No computer is added yet/)).toBeNull();
   });
@@ -352,10 +352,14 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
   it("draws every row as icon, name, mark, a joined computer's too; a row without a name says what it is", async () => {
     mocks.myDevices.mockResolvedValue(serverPage([laptop], [connected(null, true, "computer"), connected(null, false, "browser")]));
     render(<MyDevicesSetting />);
-    const rows = [...(await screen.findByRole("list", { name: "My devices" })).querySelectorAll("li")];
-    expect(rows.map((li) => li.querySelector("svg") !== null)).toEqual([true, true, true, true]);
-    expect(rows[1]!.textContent).toBe("Desktop appThis device");
-    expect(rows[2]!.textContent).toBe("Browser");
+    const lines = [...(await screen.findByRole("list", { name: "My devices" })).querySelectorAll("li")];
+    // two lines name the groups (how each device keeps the notes) and have no icon
+    expect(lines.filter((li) => li.querySelector("svg") === null).map((li) => li.textContent)).toEqual(["Keeps its own copy", "Connected to the server"]);
+    const rows = lines.filter((li) => li.querySelector("svg") !== null);
+    expect(rows).toHaveLength(4);
+    expect(rows[1]!.textContent).toContain("辦公室的筆電");
+    expect(rows[2]!.textContent).toBe("Desktop appThis device");
+    expect(rows[3]!.textContent).toBe("Browser");
   });
 
   it("renames a device with what the owner typed, and shows the name the server kept", async () => {

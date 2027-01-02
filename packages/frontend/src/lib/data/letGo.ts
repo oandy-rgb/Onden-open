@@ -6,18 +6,21 @@
 //   const done = await letGo.remove(password)  // {state: "removed"}: only then may the copy be erased
 import type { LetGoState } from "@onden/markdown/contract";
 import { prepareEditorForExit } from "./draftActions";
+import { keptCopies } from "./pageLeave";
 import { post } from "./peerPairing";
+import { leftRecords } from "./roomLeave";
 import { recovery } from "./sync";
 import { unsentTypingNotes } from "./typingRecord";
 import { hasPendingWrite } from "./writeQueue";
 
 export const letGo = {
-  /** How many things only this page holds: unsaved or refused text, and writes not yet taken. The editor's own save is finished first. */
+  /** How many things only this browser holds: unsaved or refused text, and writes not yet taken, including what a closed or other tab left
+   *  (a lost live-editing room's record, a save kept on the way out). The editor's own save is finished first. */
   heldHere: async (): Promise<number> => {
     const saved = await prepareEditorForExit();
     await recovery.refresh();
     const waiting = await hasPendingWrite(() => true);
-    const kept = recovery.list().length + (await unsentTypingNotes()).length;
+    const kept = recovery.list().length + (await unsentTypingNotes()).length + leftRecords.entries().length + keptCopies().length;
     return kept + (saved ? 0 : 1) + (waiting ? 1 : 0);
   },
   check: (): Promise<LetGoState> => post("/api/peer/hub/let-go", {}),

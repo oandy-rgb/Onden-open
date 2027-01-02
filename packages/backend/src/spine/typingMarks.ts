@@ -33,7 +33,7 @@ const MAX_MARKS = 10_000;
  *  what was stored of it do not add up, so no delivery that names it is used at all. */
 type TypingEnd = "followed" | "stopped";
 /** One writer's edits up to `n` are being stored (0: none, and the mark says the writer was delivered). `born`: the day this writer was made,
- *  as the server knew it; `by`: the signed-in person. */
+ *  as the server knew it; `by`: the signed-in person, or "" where another's delivery carried them in and nobody knows whose they are. */
 export type TypingWrite = { writer: string; n: number; born: string; by: string; end?: TypingEnd };
 type TypingMark = TypingWrite & { at: string };
 /** note_versions.typing_marks. `to`: marks older than this day no longer count. */
@@ -108,8 +108,10 @@ export async function readTypingMarks(workspaceId: string, noteId: string): Prom
 /** What a page recorded of its typing without a room (or since it left one): a text the note holds (`base`, its edits `heads`), the edits made on
  *  it, and the day each writer in it was made. */
 type TypingRecord = ReplicaSnapshot & { born: Record<string, string> };
-/** `typing` of a save: the writer delivering, its record, the writers it took over (each delivered first), and the room it came out of. */
-export type TypingDelivery = { writer: string; record: TypingRecord; after: string[]; room?: { epoch: string; version: number } | undefined };
+/** `typing` of a save: the writer delivering, its record, the writers it took over (each delivered first), and the room it came out of.
+ *  `carry`: the edits of other editors in the record (a lost room's, which the note may never have had) are saved too, and marked as theirs,
+ *  so that their own delivery adds nothing and their words stay if they never come back. */
+export type TypingDelivery = { writer: string; record: TypingRecord; after: string[]; room?: { epoch: string; version: number } | undefined; carry?: boolean | undefined };
 
 type TypingVerdict =
   /** Nothing is written: the page keeps the record for the person (the recovery panel). */
@@ -134,7 +136,7 @@ export function storedTextHash(writer: string): string | null {
  *  holds may be in the note already, edited since, and marks of another login say nothing about what this person typed. */
 const anothersTyping = ({ writer, record, after }: TypingDelivery, by: string, mark: MarkRead): boolean => [writer, ...after].some((w) => {
   const held = mark(w, record.born[w] ?? "");
-  return held !== null && held !== "unknown" && held.by !== by;
+  return held !== null && held !== "unknown" && held.by !== "" && held.by !== by;
 });
 
 /**
@@ -150,9 +152,11 @@ export function judgeTyping(delivery: TypingDelivery, screen: string, by: string
   if ([...named].some((w) => record.born[w] === undefined)) return unusable;
   const marks = new Map([...named].map((w) => [w, mark(w, bornOf(w))] as const));
   const known = (w: string): TakenMark | null => marks.get(w) as TakenMark | null;
+  // a room's record starts on a stored text that holds every earlier edit of its editor: one with none of theirs after it lacks nothing of them
+  const earlierInBase = (w: string): boolean => w === writer && !!delivery.carry && room !== undefined && lastOfWriter(record.edits, w) === 0;
   for (const [w, read] of marks) {
     // `past`: the note holds words this record does not say it has, and they may be on its screen
-    if (read === "unknown" || read?.end === "stopped" || (read !== null && read.n > lastOfWriter(record.edits, w))) return unusable;
+    if (read === "unknown" || read?.end === "stopped" || (read !== null && read.n > lastOfWriter(record.edits, w) && !earlierInBase(w))) return unusable;
   }
   if (anothersTyping(delivery, by, mark)) return unusable;
   const own = known(writer);
@@ -174,7 +178,7 @@ export function judgeTyping(delivery: TypingDelivery, screen: string, by: string
     }
     return Number(edit.id.slice(w.length + 1)) <= (w === writer ? mine : known(w)?.n ?? 0);
   };
-  const read = Replica.render(record, covered, (edit) => writerOfEdit(edit.id) === writer);
+  const read = Replica.render(record, covered, delivery.carry ? () => true : (edit) => writerOfEdit(edit.id) === writer);
   if (!read.ok) return unusable;
   const write = (w: string, n: number, who: string, end?: TypingEnd): TypingWrite => ({ writer: w, n, born: bornOf(w), by: who, ...(end ? { end } : {}) });
   if (read.screen !== screen) {
@@ -184,9 +188,11 @@ export function judgeTyping(delivery: TypingDelivery, screen: string, by: string
     return { kind: "save", base: record.base, text: screen, writes: [write(writer, last, by, "stopped")] };
   }
   if (unrecognised || read.touchesUncovered) return unusable;
+  const others = !delivery.carry ? [] : [...named].filter((w) => w !== writer && !after.includes(w) && lastOfWriter(record.edits, w) > (known(w)?.n ?? 0));
   return {
     kind: "save", base: read.base, text: read.incoming,
-    writes: [write(writer, last, by), ...after.map((w) => write(w, known(w)!.n, known(w)!.by, "followed"))],
+    writes: [write(writer, last, by), ...after.map((w) => write(w, known(w)!.n, known(w)!.by, "followed")),
+      ...others.map((w) => write(w, lastOfWriter(record.edits, w), known(w)?.by ?? ""))],
   };
 }
 

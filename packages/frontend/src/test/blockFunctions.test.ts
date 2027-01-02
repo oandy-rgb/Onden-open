@@ -4,16 +4,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { Check } from "lucide-react";
-import { blockTaskWords, editorBlocks } from "../lib/editorBlocks";
+import { blockCardsOff, blockTaskWords, editorBlocks } from "../lib/editorBlocks";
 import { applyCompletion, detectPopupTrigger, getCompletions, type FunctionItem } from "../lib/editorCompletion";
 
 const views: EditorView[] = [];
 afterEach(() => { views.splice(0).forEach((v) => { v.dom.parentElement?.remove(); v.destroy(); }); });
 
-function editor(doc: string, at = doc.length): EditorView {
+function editor(doc: string, at = doc.length, off: { tasks?: boolean; cards?: boolean } = {}): EditorView {
   const parent = document.createElement("div");
   document.body.append(parent);
-  const view = new EditorView({ parent, state: EditorState.create({ doc, selection: { anchor: at }, extensions: [editorBlocks, blockTaskWords.of(["task"])] }) });
+  const view = new EditorView({ parent, state: EditorState.create({ doc, selection: { anchor: at }, extensions: [editorBlocks, blockTaskWords.of(off.tasks ? [] : ["task"]), blockCardsOff.of(!!off.cards)] }) });
   views.push(view);
   return view;
 }
@@ -30,6 +30,14 @@ describe("{{function}} in the editor", () => {
     const view = editor("- [ ] a {{task}}\n\nb {{review}}\n\nplain", "- [ ] a {{task}}\n\nb {{review}}\n\nplain".length);
     expect(icons(view)).toEqual(["Task", "Review"]);
     expect(view.dom.querySelector(".cm-block-tag")).toBeNull();
+  });
+
+  it("with its module off a function reads as written", () => {
+    const doc = "- [ ] a {{task}}\n\nb {{review}}\n\nplain";
+    const view = editor(doc, doc.length, { tasks: true, cards: true });
+    expect(icons(view)).toEqual([]);
+    expect(view.dom.textContent).toContain("{{task}}");
+    expect(view.dom.textContent).toContain("{{review}}");
   });
 
   it("a typed {{task}} gives its line a box and keeps every brace", () => {

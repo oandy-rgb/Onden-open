@@ -1,7 +1,7 @@
 // Which block of the next text is which block of this one, told by its words (services/blockAnchors/ownWords.ts), one
 // fixed case each. Pure, no database.
 import { describe, expect, it } from "vitest";
-import { bodyPair, sameWords } from "../services/blockAnchors/ownWords.js";
+import { bodyPair, retitled, sameWords, sameWordsButTime } from "../services/blockAnchors/ownWords.js";
 
 /** The span of the line that reads `line` in `text`, without its indent. */
 const spanOf = (text: string, line: string) => ({ from: text.indexOf(line), to: text.indexOf(line) + line.length });
@@ -33,6 +33,29 @@ describe("the same words", () => {
   it("needs a box where a tagged quote had one", () => {
     expect(sameWords("- [ ] 甲 {{task}}", "甲 {{task}}")).toBe(false);
     expect(sameWords("- [ ] 甲", "甲")).toBe(true); // an untagged box makes nothing that would be lost
+  });
+
+  it("at one place, leaves out the time a task line starts with", () => {
+    expect(sameWordsButTime("- [ ] 15:00–16:00 甲", "- [ ] 甲 {{task}}")).toBe(true);
+    expect(sameWordsButTime("- [ ] 甲 {{task}}", "- [x] 9:00 甲 {{task}}")).toBe(true);
+    expect(sameWordsButTime("- [ ] 15:00 甲", "- [ ] 15:00 乙")).toBe(false);
+    expect(sameWordsButTime("- [ ] 15:00", "- [ ] 16:00")).toBe(false); // no words of its own
+    expect(sameWordsButTime("- [ ] 15:00 甲 {{task}}", "- [ ] 甲")).toBe(false); // the tag is gone
+    expect(sameWords("- [ ] 15:00 甲", "- [ ] 16:00 甲")).toBe(false); // elsewhere the time tells two lines apart
+  });
+});
+
+describe("a task line with other words", () => {
+  const line = "- [ ] 甲 {{task}} {考點}";
+  it("is still the line while its box and every tag are there", () => {
+    expect(retitled(line, "- [x] 完全不同的字 {考點} {{task}}")).toBe(true);
+    expect(retitled(line, "- [ ] 乙 {{task}}")).toBe(false);
+    expect(retitled(line, "乙 {{task}} {考點}")).toBe(false);
+  });
+  it("is one line, and was a task before", () => {
+    expect(retitled(line, `${line}\n多一行 {{task}} {考點}`)).toBe(false);
+    expect(retitled("- [ ] 甲", "- [ ] 乙 {{task}}")).toBe(false);
+    expect(retitled("甲 {{task}}", "- [ ] 乙 {{task}}")).toBe(false);
   });
 });
 

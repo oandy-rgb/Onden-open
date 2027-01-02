@@ -199,6 +199,15 @@ describe("copies beside the other ways an anchor is placed", () => {
     expect(moved("中間的說明在這裡\n\n話", "中間的\n\n說明在這裡\n\n話", [[0, "中間的說明在這裡"]], { findBudget: 0 })).toEqual([["valid", 0, 3, "diff"]]);
   });
 
+  it("keeps a task line whose title was typed over, on the editor's word only", () => {
+    const was = "寫下三個想在這個月培養的習慣", now = "打電話給房東";
+    const before = `- [ ] ${was} {{task}}`, after = `- [ ] ${now} {{task}}`;
+    const editorChanges = ChangeSet.of({ from: 6, to: 6 + was.length, insert: now }, before.length);
+    expect(editorChanges.apply(Text.of([before])).toString()).toBe(after);
+    expect(moved(before, after, [[0, before]], { editorChanges })).toEqual([["valid", 0, after.length, "editor"]]);
+    expect(moved(before, after, [[0, before]], {}).map(([status]) => status)).not.toContain("valid");
+  });
+
   it("takes an edited task line's new place where no line reads like it", () => {
     const before = "- [ ] 運動";
     expect(moved(before, "甲\n運動", [[0, before]], { editorChanges: ChangeSet.fromJSON([[6, "甲", ""], 2]) })).toEqual([["valid", 2, 4, "found"]]);

@@ -24,7 +24,14 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), pdfjsAssetsPlugin(), fontNotices(), codeNotices()],
     // A worker is one file: the explainer's (lib/explainer/worker.ts) has a library that loads itself with import().
-    build: { rollupOptions: { treeshake: { moduleSideEffects: (id) => !REGISTERS_OWN_STATE_ONLY.test(id) } } },
+    build: {
+      rollupOptions: { treeshake: { moduleSideEffects: (id) => !REGISTERS_OWN_STATE_ONLY.test(id) } },
+      // terser with a second compress pass, not Vite's default esbuild: the boot JS comes out about 3% smaller
+      // gzipped and behaves the same, for a slower build. One worker: Vite starts one per processor core, each with its own
+      // memory (about 1 GB more at the build's peak on 4 cores), on a server that builds its own image.
+      minify: "terser",
+      terserOptions: { compress: { passes: 2 }, maxWorkers: 1 },
+    },
     worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     // A hover tint only with a pointer that hovers; on a touch screen it would stick to the last tap.
     css: { postcss: { plugins: [hoverWithPointer()] } },

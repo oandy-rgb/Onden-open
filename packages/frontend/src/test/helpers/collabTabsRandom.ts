@@ -9,7 +9,9 @@ import { seedFrom } from "./propsConfig";
 import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told, rooms } from "./collabPages";
 
 /** Two or three tabs of one person, and sometimes another person, doing everything a tab can do to a shared note. */
-export async function runTabs(seed: number, index: number) {
+/** `calm`: only typing, time, the network going and coming, and moving between notes: the server never stops, no tab goes, and lines
+ *  are only added, so all of them go into the note by themselves. */
+export async function runTabs(seed: number, index: number, calm = false) {
   localStorage.clear(); keptVersions.length = conflicted.length = told.length = 0; collabWork.clear();
   const next = seeded(seed * 100_003 + index);
   const pick = (n: number) => Math.floor(next() * n);
@@ -38,8 +40,9 @@ export async function runTabs(seed: number, index: number) {
   const steps = 30 + pick(30);
   for (let step = 0; step < steps; step++) {
     const p = open[pick(open.length)]!;
-    const roll = pick(100);
-    if (!composing.has(p) && !p.frozen && !p.inRoom && next() < 0.15) { composing.set(p, p.compose(1 + pick(50))); log.push(`${p.name} starts composing`); }
+    let roll = pick(100);
+    if (calm && ((roll >= 56 && roll < 60) || (roll >= 68 && roll < 83) || roll >= 89)) roll = 30; // (typing, in place of the rest)
+    if (!calm && !composing.has(p) && !p.frozen && !p.inRoom && next() < 0.15) { composing.set(p, p.compose(1 + pick(50))); log.push(`${p.name} starts composing`); }
     // while composing, the editor takes no other typing and stays on the note
     if (composing.has(p) && !p.frozen && (roll < 30 || (roll >= 86 && roll < 89))) { if (roll < 20) await choose(p); else { await vi.advanceTimersByTimeAsync(600); log.push("time"); } }
     else if (p.frozen && roll < 70) { // nothing but time passes it by, until it wakes or goes
@@ -77,6 +80,7 @@ export async function runTabs(seed: number, index: number) {
   const label = `seed ${seed} run ${index}\n${log.join("\n")}\n`;
   const { inKept, inConflict, vanished } = checkLines(server, open, typed, label, mayVanish);
   expect(records(), `${label}: a record nobody dealt with`).toBe("");
+  if (calm) expect(keptVersions, `${label}: kept for the person though nothing was in the way`).toEqual([]);
   for (const p of pages) await p.close();
   vi.clearAllTimers();
   return { ...counts, typed: typed.length, inKept, inConflict, vanished };

@@ -3,7 +3,7 @@
 //
 // Gives a tagged paragraph back its row when text typed under its `{…} ^id` left the marker mid-paragraph, then moves
 // every remaining `^id` out of the notes' text (./blockIdMigration.ts — the same system job, so one actor), then rewrites the old links
-// (./blockLinkRewrite.ts).
+// (./blockLinkRewrite.ts), and last the old `{task}` words (./functionWordRewrite.ts).
 //
 // 2026-11-07 (Android 注音): `我發現不 {複習} ^18ee1c`, Enter once, then typing — Markdown still reads one
 // paragraph, whose tag line is its LAST line, so the `{…} ^id` became plain text and syncBlockNodes hid the
@@ -25,6 +25,7 @@ import { BodyConflictError, updateNode } from "./nodeUpdate.js";
 import { convertBlockIds, type ConversionReport } from "./blockIdMigration.js";
 import { inStep, type JobScope } from "./blockPass.js";
 import { rewriteOldBlockLinks, type LinkRewriteReport } from "./blockLinkRewrite.js";
+import { rewriteOldFunctionWords } from "./functionWordRewrite.js";
 import { markPending } from "./blockIdMigration.js";
 import type { ActorCtx } from "../types.js";
 
@@ -75,6 +76,8 @@ export async function repairBlockMarkers(scope: JobScope = {}): Promise<MarkerRe
   report.conversion = await convertBlockIds(actor, scope);
   // Then the links to those paragraphs: `[[筆記#^id]]` → `[[筆記/段落開頭]]` with its binding (./blockLinkRewrite.ts).
   report.links = await rewriteOldBlockLinks(actor, scope);
+  // Last, on text that no longer carries `^id`: `{task}` → `{{task}}`, once per workspace (./functionWordRewrite.ts).
+  await rewriteOldFunctionWords(actor, scope);
   if (report.notesRepaired > 0 || report.skipped.length > 0) {
     // Counts only: the skipped notes are listed in the report this returns (a person decides those).
     log.info("block-marker-repair", "pass done", { notes: report.notesRepaired, markers: report.markersRepaired, skipped: report.skipped.length });

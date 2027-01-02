@@ -159,6 +159,7 @@ const INTERNAL = {
   "services/tagShownNames.ts": "tag names (global vocabulary, as services/tagHierarchy.ts): which live tag of a name two share is shown as \"name (2)\"; its callers serve a name only where they already serve the tag",
   "services/blockChildNote.ts": "write path: reads the note under the event lock after write_node, and the notes whose links it rewrites (each rewritten only after write_node on it; their text is spliced, never served); a note is named in a refusal only after canReadNode, the rest are counted",
   "services/blockNodes.ts": "save path: tag names in a note's {…} → class_tag ids; served block rows are only for notes the caller already read-filtered",
+  "services/functionWordRewrite.ts": "system job: reads which notes hold a `{`, and when one was last changed, to write its `{task}` anew through updateNode; serves nothing to an actor",
   "services/blockMarkerRepair.ts": "system job: reads hidden block nodes and their note body to put a split marker back; serves nothing to an actor",
   "modules/tasks/blockTasks.ts": "save path (B4): the note's own line-made task nodes, read to keep them in step with its task lines inside the note's write; serves nothing",
   "modules/tasks/lines.ts": "write path (B4): the note body of a task's line, read under the task update's lock to tick its box through updateNode; serves nothing",

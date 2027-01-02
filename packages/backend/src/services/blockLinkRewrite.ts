@@ -25,7 +25,7 @@ import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
 import type { ActorCtx } from "../types.js";
-import { inStep, walkNotes, type JobScope } from "./blockPass.js";
+import { beforeSystemRewrite, inStep, walkNotes, type JobScope } from "./blockPass.js";
 import { markDone, markPending } from "./blockIdMigration.js";
 import { nodeAliasesSql } from "./wikilinkEdges.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -40,13 +40,6 @@ type LinkRewriteLeft = { workspaceId: string; noteId: string; reason: LinkLeftRe
 export type LinkRewriteReport = { rewrittenNoteIds: string[]; linksRewritten: number; left: LinkRewriteLeft[]; waitingNoteIds: string[] };
 
 const NOTE_EVENT = { uiContext: "system.block_link_rewrite", cascadeLabel: "block-link-rewrite.cascade", backupPrefix: "NODE_UPDATED" } as const;
-
-
-/** What must move with a note this pass rewrites, in the same transaction: asked before the write, and the answer (if
- *  any) run after it. The importer registers one (its "as imported" baseline); the core does not depend on it. */
-type RewriteFollower = (workspaceId: string, noteId: string) => Promise<(() => Promise<void>) | null>;
-let follower: RewriteFollower | null = null;
-export function followLinkRewrites(next: RewriteFollower): void { follower = next; }
 
 type Pass = {
   /** The paragraph's note may still arrive (an import of several requests): a link to it is tried again. */
@@ -87,7 +80,7 @@ async function rewriteNote(actor: ActorCtx, workspaceId: string, noteId: string,
     const out = writePartLinks(note.markdown, decide);
     const again = left.has("target_in_trash") || (left.has("target_not_found") && (!!pass.moreComing || !!unconverted));
     if (out.count === 0) { if (!again) await done(); return { rewritten: 0, left, waiting: again }; }
-    const follow = await follower?.(workspaceId, noteId);
+    const follow = await beforeSystemRewrite(workspaceId, noteId);
     try {
       await updateNode(workspaceId, noteId, { markdown: out.markdown }, {
         actor, baseMarkdown: note.markdown, onConflict: "refuse", keepUpdatedAt: true,

@@ -94,6 +94,42 @@ describe.skipIf(!isTestDb)("task lines (B4)", () => {
     }
   });
 
+  // The words kept of a line that was without its tag for a save have no tag, and the time is over half of a short line.
+  describe.each([["-", "tel"], ["-", "買牛奶"], ["1.", "買牛奶"]])("a short title, %s [ ] %s, whose tag was taken off and put back", (mark, title) => {
+    const TIMED = `${mark} [ ] 15:00–16:00 ${title} {task}\n`;
+    const PLAIN = `${mark} [ ] ${title} {task}\n`;
+    const taggedAgain = async (body: string) => {
+      const res = await send("/nodes", "POST", { title: randomUUID(), markdown: body });
+      expect(res.status).toBe(201);
+      noteId = (await res.json() as { id: string }).id;
+      for (const text of [body.replace(" {task}", ""), body]) expect((await save(noteId, text)).status).toBe(200);
+      const live = (await tasksOf(noteId)).filter((row) => !row.deleted);
+      expect(live.map((row) => row.title)).toEqual([title]);
+      return live[0]!.id;
+    };
+    const expectSame = async (id: string, body: string) => {
+      expect(await bodyOf(noteId)).toBe(body);
+      expect((await tasksOf(noteId)).filter((row) => !row.deleted).map((row) => row.id)).toEqual([id]);
+    };
+
+    it.each([
+      ["gets a time in the app", PLAIN, { time: "15:00", until: "16:00" }, TIMED],
+      ["loses its time in the app", TIMED, { time: null }, PLAIN],
+    ])("stays the same task when it %s", async (_, from, change, to) => {
+      const id = await taggedAgain(from);
+      expect((await send(`/tasks/${id}`, "PATCH", change)).status).toBe(200);
+      await expectSame(id, to);
+    });
+
+    it("stays the same task when its time is typed or deleted on the line", async () => {
+      const id = await taggedAgain(TIMED);
+      expect((await save(noteId, PLAIN)).status).toBe(200);
+      await expectSame(id, PLAIN);
+      expect((await save(noteId, TIMED)).status).toBe(200);
+      await expectSame(id, TIMED);
+    });
+  });
+
   it("keeps the ordinary create response when there is no initial body", async () => {
     const response = await send("/nodes", "POST", { title: "Blank", return_tasks: true });
     expect(response.status).toBe(201);

@@ -143,3 +143,17 @@ describe("dictating into a box that is being typed in", () => {
     run(fixedCase(seed, "sequences that typed the same characters beside the unfinished words"));
   });
 });
+
+describe("readCapture and a line it cannot read whole", () => {
+  it("makes a task from a deadline alone", () => {
+    const r = readCapture("1/5 前 交作業", at);
+    expect(r.task?.deadline).toBeTruthy();
+    expect(r.unread).toBeNull();
+  });
+
+  it.each(["明天 後天 開會", "每週一三五 健身", "明天 30分鐘後 出門"])("keeps %s a note and says what was not read", (line) => {
+    const r = readCapture(line, at);
+    expect(r.task).toBeNull();
+    expect(r.unread).toBeTruthy();
+  });
+});

@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ChangeSet, Text } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import type { CollabFrame, CollabJoin } from "@onden/contract";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,9 +24,11 @@ import { ROOM_LIMITS } from "../modules/collab/limits.js";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { useEngineA } from "./helpers/engineA.js";
+import { clientEngineFor } from "../../../frontend/src/modules/collab/engine.js";
+import { FOLLOWS } from "./helpers/engineTyping.js";
 
-useEngineA();
+/** The merge engine of the browser's page (frontend modules/collab/engine.ts). */
+const ENGINE = await clientEngineFor("eg-walker");
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
@@ -101,26 +103,26 @@ class Proxy {
   cutAll() { this.server.closeAllConnections(); }
 }
 
-/** One editor of one note, engine A: what it holds of the room and what it has sent that the room has not given back. */
+/** One editor of one note: what it holds of the room and what it has typed that the room has not given back. */
 class Page {
   joined!: CollabJoin;
-  version = 0;
-  doc = Text.empty;
+  private state = EditorState.create();
   readonly saved: { version: number; holds: Promise<string> }[] = [];
   closed: string | null = null;
   ended = false;
   private abort = new AbortController();
-  /** Not given back by the room yet, made against `version` (the changes of others that arrived since are under it). */
-  private pending: ChangeSet | null = null;
+  get version() { return ENGINE.confirmedVersion(this.state); }
+  get doc() { return this.state.doc; }
+  /** Not given back by the room yet, as the page sends it (made against `version`). */
+  get unconfirmed() { return ENGINE.unconfirmed(this.state); }
   constructor(readonly who: Browser, readonly note: string) {}
   private path(tail: string) { return `/api/collab/notes/${this.note}${tail}`; }
   post(tail: string, body: unknown, headers: Record<string, string> = {}) { return this.who.call(this.path(tail), { method: "POST", body, headers }); }
   async join() {
-    const res = await this.post("/join", { engines: [] });
+    const res = await this.post("/join", { engines: FOLLOWS });
     if (res.status !== 200) return res;
     this.joined = res.json as CollabJoin;
-    this.version = this.joined.version;
-    this.doc = Text.of(this.joined.doc.split("\n"));
+    this.state = EditorState.create({ doc: this.joined.doc, extensions: [ENGINE.extension({ version: this.joined.version, clientID: this.joined.client_id, history: this.joined.history })] });
     return res;
   }
   async listen() {
@@ -150,11 +152,7 @@ class Page {
     if (frame.kind === "updates") {
       frame.updates.forEach((u, i) => {
         if (frame.from + i < this.version) return;
-        const change = ChangeSet.fromJSON(u.changes);
-        this.doc = change.apply(this.doc);
-        this.version++;
-        if (u.client_id === this.joined.client_id) this.pending = null;
-        else this.pending = this.pending?.map(change) ?? null;
+        this.state = ENGINE.receive(this.state, { clientID: u.client_id, changes: u.changes }).transaction.state;
       });
     }
     if (frame.kind === "heartbeat") void this.post("/cursor", { client_id: this.joined.client_id }).catch(() => undefined);
@@ -164,15 +162,14 @@ class Page {
   }
   /** Types `words` at the end and waits for the room to give them back; false when they did not get there (the caller hands them back). */
   async type(words: string): Promise<boolean> {
-    const change = ChangeSet.of({ from: this.doc.length, insert: words }, this.doc.length);
-    this.pending = change;
-    const res = await this.post("/updates", { client_id: this.joined.client_id, version: this.version, updates: [{ changes: change.toJSON() }] }, { "Idempotency-Key": randomUUID() });
+    this.state = this.state.update({ changes: { from: this.doc.length, insert: words } }).state;
+    const res = await this.post("/updates", { client_id: this.joined.client_id, version: this.version, updates: this.sending() }, { "Idempotency-Key": randomUUID() });
     if (res.status !== 200) return false;
-    await until("the room to give the words back", () => this.pending === null || this.ended, 5_000).catch(() => undefined);
-    return this.pending === null;
+    await until("the room to give the words back", () => this.unconfirmed === null || this.ended, 5_000).catch(() => undefined);
+    return this.unconfirmed === null;
   }
-  get unconfirmed() { return this.pending; }
-  handBack() { return this.post("/handback", { client_id: this.joined.client_id, version: this.version, updates: this.pending === null ? [] : [{ changes: this.pending.toJSON() }] }); }
+  private sending() { return (this.unconfirmed ?? []).map((changes) => ({ changes })); }
+  handBack() { return this.post("/handback", { client_id: this.joined.client_id, version: this.version, updates: this.sending() }); }
   stop() { this.abort.abort(); }
 }
 

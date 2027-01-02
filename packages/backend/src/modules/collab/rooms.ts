@@ -26,7 +26,6 @@ import { subscribeRealtime } from "../../services/realtime.js";
 import type { ActorCtx } from "../../types.js";
 import { ROOM_LIMITS } from "./limits.js";
 import { createRoomEngine } from "./engine.js";
-import { collabEngineKind } from "../../services/collabFlag.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { onDeviceRevoked } from "../../services/deviceRevoked.js";
 import { assertDeviceMayCoedit } from "../../services/peerCollabGate.js";
@@ -187,7 +186,7 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
   const made = (async () => {
     const source = await loadSource(actor, workspaceId, noteId);
     if (!source) throw new StatusError(404, "note not found");
-    const engine = createRoomEngine(collabEngineKind(), source.markdown, { maxLength: NODE_MARKDOWN_MAX });
+    const engine = createRoomEngine(source.markdown, { maxLength: NODE_MARKDOWN_MAX });
     const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX, engine);
     const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map(), silent: new Map() };
     room.beforeMergedText = async () => {
@@ -228,7 +227,7 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
  *  when nothing about the note or the room can refuse it any more. An editor refused by either is out again. */
 async function joinRoom(
   actor: Caller, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
-  /** `follows`: the engines this page can follow besides A (an older page says none). `admit`: see above. */
+  /** `follows`: the engines this page can follow (a page from before engines were named says none). `admit`: see above. */
   how: { follows?: readonly string[]; admit: (() => Promise<void>) | null },
 ): Promise<CollabJoin> {
   const taken: { entry?: Entry } = {};
@@ -258,10 +257,10 @@ async function enterRoom(
   taken.entry = entry;
   // (before anything below waits: an empty room's timer would end the room meanwhile)
   if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
-  // Engine B's joiner starts from a text the note holds and is told what of each writer's typing is in it: store what waits first. Not when an
+  // The joiner starts from a text the note holds and is told what of each writer's typing is in it: store what waits first. Not when an
   // author of it may no longer write: the store would be refused and end the room, which a join must not bring about. The joiner then gets the
   // room as it is, without `typing`.
-  if (entry.room.engine.follows && entry.room.hasPendingEdits()
+  if (entry.room.hasPendingEdits()
     && (await Promise.all(entry.room.pendingAuthors().map((author) => accessOfMember(author, workspaceId, noteId)))).every((access) => access === "edit")) {
     await entry.room.flush();
   }
@@ -274,9 +273,8 @@ async function enterRoom(
   }
   if (!access) throw new StatusError(404, "note not found");
   if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
-  // A page that knows only engine A is not let into another engine's room: it would read that room's updates as something else.
-  const { follows: needed } = entry.room.engine;
-  if (needed && !follows.includes(needed)) throw new StatusError(409, "collab_engine");
+  // A page that does not follow the engine is not let in: it would read the room's updates as something else.
+  if (!follows.includes("eg-walker")) throw new StatusError(409, "collab_engine");
   let joined;
   // (asked again: joins that arrived together all passed the check above before any was counted)
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "room_full");
@@ -287,7 +285,7 @@ async function enterRoom(
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
   } finally {
-    collabWork.charge(actor.id, performance.now() - started, entry.room.engine.holdsDearSenders);
+    collabWork.charge(actor.id, performance.now() - started);
   }
   if (actor.peerNode || admit) {
     const clientId = joined.member.client_id;
@@ -305,7 +303,7 @@ async function enterRoom(
   scheduleLeave(entry, joined.member.client_id);
   return {
     client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants,
-    ...(needed ? { engine: needed, history: joined.history, ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}) } : {}),
+    engine: "eg-walker", history: joined.history, ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}),
   };
 }
 
@@ -542,7 +540,7 @@ function attachStream(held: MemberInRoom, clientId: string, since: number | null
     if (cursors.length > 0) push({ kind: "cursors", cursors });
     return { state: "ok", live };
   } finally {
-    collabWork.charge(actorId, performance.now() - started, held.room.engine.holdsDearSenders);
+    collabWork.charge(actorId, performance.now() - started);
   }
 }
 

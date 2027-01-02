@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// What a page still had when it left a live-editing room (engine B) goes to the server as a typing record (lib/data/typingRecord.ts),
+// What a page still had when it left a live-editing room goes to the server as a typing record (lib/data/typingRecord.ts),
 // not as the room's list (roomLeave.ts). Real tabs, a real room (helpers/collabPages.ts); the server's side of a delivery is
 // helpers/typingServer.ts.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,13 +7,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
 import { REPLICA_LIMITS } from "@onden/markdown/replay";
 import { collabWork, Room } from "../../../backend/src/modules/collab/room";
-import { eachTestStartsClean, keptVersions, once, pages, Page, peopleOnNote, records, rooms, stays, told, type NoteServer } from "./helpers/collabPages";
+import { CUTS, eachTestStartsClean, keptVersions, once, pages, Page, peopleOnNote, records, rooms, stays, told, type NoteServer } from "./helpers/collabPages";
 
 eachTestStartsClean();
-rooms.kind = "eg-walker";
 
 // Each case twice: a page cut off for a short while stays in its room; one that cannot be kept there ends its session and goes by its record.
-describe.each([["stays in the room", true], ["ends its session", false]])("a cut page that %s", (_mode, staying) => {
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
 beforeEach(() => { rooms.stays = staying; });
 afterAll(() => { rooms.stays = true; });
 

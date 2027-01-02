@@ -69,6 +69,8 @@ test("REV-02: each rating, double click, offline across reload", async ({ page }
   // Offline: grading is not offered (ReviewPanel.tsx: the grade buttons are disabled while offline), and nothing was graded after a reload.
   const { deck: d3, ids: ids3 } = await deck(page, `R02off-${s}`, 1);
   await openDeck(page, d3);
+  // The card itself is here before the network goes (the panel stands first, and then asks the server for its cards).
+  await expect(page.locator(".review-reveal")).toBeVisible();
   await page.context().setOffline(true);
   await page.locator(".review-reveal").click();
   await expect(page.locator(".review-grade--3")).toBeDisabled();

@@ -2,18 +2,16 @@
 // a tag, in either order. The meaning is computed here with Date.UTC, not by the parser. A second property throws
 // fragments of the grammar together and checks what must hold for any input: no word of it disappears.
 //
-// The phrasings the parser is known to read wrongly are left out of the sentences and pinned below (FINDING);
-// PROPS_INCLUDE_KNOWN=1 puts them back: counts over three digits, 「半小時後」, 「每月N號」, a range ending in the hour it
-// starts, 中午 from five o'clock.
+// A clock written right behind a deadline (「週五前 下午3點」) would be the deadline's own time, which a task cannot hold:
+// it stays in the title and is reported, never read as the time to do the task.
 //
 // Replay: PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/taskSentence
 
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { isCalendarDay } from "../../attributeValue.js";
 import { parseTaskInput, type ParsedTask } from "../../taskParse.js";
-import { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
 const DAY = 86_400_000;
@@ -49,10 +47,7 @@ const count = fc.integer({ min: 1, max: 99 });
 const monthDay = fc.record({ m: fc.integer({ min: 1, max: 12 }), d: fc.integer({ min: 1, max: 31 }) })
   .filter(({ m, d }) => d <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!);
 
-/** `arb` plus, with PROPS_INCLUDE_KNOWN=1, what the parser is known to read wrongly. */
-const withKnown = <T>(arb: fc.Arbitrary<T>, ...known: fc.Arbitrary<T>[]) => INCLUDE_KNOWN ? fc.oneof(arb, ...known) : arb;
-
-const phrase: fc.Arbitrary<Phrase> = withKnown<Phrase>(fc.oneof(
+const phrase: fc.Arbitrary<Phrase> = fc.oneof(
   fc.constantFrom(["今天", 0], ["明天", 1], ["後天", 2], ["大後天", 3], ["tomorrow", 1]).map(([text, n]) => ({ text: text as string, date: later(n as number) })),
   fc.tuple(count, fc.boolean()).map(([n, zh]) => ({ text: `${zh ? zhNum(n) : n}天後`, date: later(n) })),
   count.map((n) => ({ text: `${n}週後`, date: later(n * 7) })),
@@ -62,7 +57,6 @@ const phrase: fc.Arbitrary<Phrase> = withKnown<Phrase>(fc.oneof(
   monthDay.map(({ m, d }) => ({ text: `${m}/${d}`, date: nearMonthDay(m, d) })),
   monthDay.map(({ m, d }) => ({ text: `${m}月${d}日`, date: nearMonthDay(m, d) })),
   fc.integer({ min: Date.UTC(2020, 0, 1) / DAY, max: Date.UTC(2035, 0, 1) / DAY }).map((n) => ({ text: id(n * DAY), date: () => id(n * DAY) })),
-),
   fc.integer({ min: 1000, max: 3650 }).map((n) => ({ text: `${n}天後`, date: later(n) })),
   // the next such day of the month, today included, and every month from there
   fc.integer({ min: 1, max: 28 }).map((d) => ({ text: `每月${d}號`, recur: "1m", date: (t: number) => new Date(t).getUTCDate() <= d
@@ -70,63 +64,67 @@ const phrase: fc.Arbitrary<Phrase> = withKnown<Phrase>(fc.oneof(
     : monthsOn(Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth(), d), 1) })),
 );
 
-type Clock = { text: string; time: string; until: string | null };
-const clock: fc.Arbitrary<Clock> = withKnown<Clock>(fc.oneof(
+/** `time` null: a clock the grammar will not guess (中午 from five o'clock). */
+type Clock = { text: string; time: string | null; until: string | null };
+const clock: fc.Arbitrary<Clock> = fc.oneof(
   fc.tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 })).map(([h, m]) => ({ text: `${h}:${two(m)}`, time: `${two(h)}:${two(m)}`, until: null })),
   fc.integer({ min: 1, max: 11 }).map((h) => ({ text: `下午${h}點`, time: `${h + 12}:00`, until: null })),
   fc.integer({ min: 1, max: 11 }).map((h) => ({ text: `上午${zhNum(h)}點半`, time: `${two(h)}:30`, until: null })),
   fc.tuple(fc.integer({ min: 1, max: 9 }), fc.integer({ min: 1, max: 2 })).map(([h, len]) => ({ text: `下午${h}點到${h + len}點`, time: `${h + 12}:00`, until: `${h + len + 12}:00` })),
-),
   fc.integer({ min: 1, max: 11 }).map((h) => ({ text: `上午${h}點到${h}點半`, time: `${two(h)}:00`, until: `${two(h)}:30` })),
-  fc.integer({ min: 5, max: 9 }).map((h) => ({ text: `中午${h}點半`, time: `${h + 12}:30`, until: null })),
+  fc.integer({ min: 5, max: 9 }).map((h) => ({ text: `中午${h}點半`, time: null, until: null })),
 );
 
 const WORDS = ["交報告", "開會", "買牛奶", "複習", "資料結構", "牙醫", "read", "report", "milk", "gym"];
-const words = fc.array(withKnown(fc.constantFrom(...WORDS), fc.constant("半小時後")), { minLength: 1, maxLength: 3 }).map((w) => w.join(" "));
+const words = fc.array(fc.constantFrom(...WORDS, "半小時後"), { minLength: 1, maxLength: 3 }).map((w) => w.join(" "));
 const todayArb = fc.integer({ min: Date.UTC(2024, 0, 1) / DAY, max: Date.UTC(2030, 11, 31) / DAY }).map((n) => n * DAY);
 
 describe("a sentence means what its parts say", () => {
   it("day, clock, deadline and tag are read; the title is the words", () => {
     fc.assert(fc.property(
       todayArb, words, phrase, fc.option(clock, { nil: null }), fc.boolean(), fc.boolean(), fc.boolean(),
-      (today, title, day, at, before, deadline, tag) => {
+      (today, title, day, at, before, wantsDeadline, tag) => {
+        const deadline = wantsDeadline && !day.recur; // a repeating deadline is refused
+        const unread = at && (deadline || at.time === null) ? at.text : null;
         const schedule = [deadline ? `${day.text}前` : day.text, at?.text, tag ? "#課業" : null].filter(Boolean).join(" ");
         const text = before ? `${schedule} ${title}` : `${title} ${schedule}`;
         const p = parseTaskInput(text, { today: id(today), locale: "zh-TW" });
         const date = day.date(today);
+        const read = unread ? null : at;
         expect({ text, title: p.title, when: p.when_date, deadline: p.deadline, time: p.time, until: p.until, tags: p.tags, recur: p.recur }).toEqual({
-          text, title,
-          // a deadline is not the day to do it; a clock without a day is for today
-          when: deadline ? (at ? id(today) : null) : date,
+          text, title: unread ? (before ? `${unread} ${title}` : `${title} ${unread}`) : title,
+          // a deadline is not the day to do it
+          when: deadline ? null : date,
           deadline: deadline ? date : null,
-          time: at?.time ?? null, until: at?.until ?? null, tags: tag ? ["課業"] : [], recur: day.recur ?? null,
+          time: read?.time ?? null, until: read?.until ?? null, tags: tag ? ["課業"] : [], recur: day.recur ?? null,
         });
+        if (unread) expect(p.doubtful.length).toBeGreaterThan(0);
       },
     ), fcOpts);
   });
 });
 
-describe("FINDING: what the grammar reads wrongly today", () => {
+describe("sentences that were once read wrongly", () => {
   const parse = (text: string) => parseTaskInput(text, { today: "2026-10-24", locale: "zh-TW" });
   // #3590: only the last three digits of a longer count are read; the rest stays in the title.
-  itFailsBecause(/1 x/)("FINDING: 1000天後 is not the count 000 with a 1 left over", () => {
+  it("1000天後 is not the count 000 with a 1 left over", () => {
     expect(parse("1000天後 x").title).toMatch(/^(x|1000天後 x)$/);
   });
   // #3587: the end of a range is pushed into the afternoon when it names the same hour as the start.
-  itFailsBecause(/22:30/)("FINDING: 上午10點到10點半 ends at 10:30", () => {
+  it("上午10點到10點半 ends at 10:30", () => {
     expect(parse("上午10點到10點半 x").until).toBe("10:30");
   });
   // #3588: 「半小時後」 is taken as a length, leaving 「後」 in the title.
-  itFailsBecause(/後 出門/)("FINDING: 半小時後 出門 is not a length of half an hour", () => {
+  it("半小時後 出門 is not a length of half an hour", () => {
     expect(parse("半小時後 出門").title).toMatch(/^(半小時後 )?出門$/);
   });
   // #3589: 「每月15號」 is read as "monthly, starting today".
-  itFailsBecause(/2026-10-24/)("FINDING: 每月15號 is not a repeat that starts today", () => {
+  it("每月15號 is not a repeat that starts today", () => {
     const p = parse("每月15號 繳房租");
     expect(p.recur === null || p.doubtful.length > 0 ? "not guessed" : p.when_date).toMatch(/^(not guessed|\d{4}-\d{2}-15)$/);
   });
   // #3605: 中午 adds twelve hours only up to four o'clock.
-  itFailsBecause(/05:30/)("FINDING: 中午5點半 is not half past five in the morning", () => {
+  it("中午5點半 is not half past five in the morning", () => {
     expect(parse("中午5點半吃飯").time ?? "not a time").toMatch(/^(17:30|not a time)$/);
   });
 });

@@ -34,7 +34,7 @@ router.get("/open", async (c) => {
   return c.json({ open: true });
 });
 
-// `engines`: what the device's page follows besides engine A, passed on as it said it (routes.ts)
+// `engines`: what the device's page follows, passed on as it said it (routes.ts)
 const joinBody = z.object({ turn: z.string().max(64).nullable(), next: z.string().max(64), engines: z.array(z.string().max(32)).max(8).optional() }).strict();
 router.post("/notes/:nodeId/join", async (c) => {
   const d = await deviceCall(c, { full: true, turn: "joining" });

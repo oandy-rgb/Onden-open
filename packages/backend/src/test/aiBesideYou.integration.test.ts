@@ -22,9 +22,7 @@ import { random } from "./helpers/replayHistories.js";
 import { PROPS_RUNS, seedFrom } from "./helpers/propsConfig.js";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { useEngineA } from "./helpers/engineA.js";
-
-useEngineA();
+import { asSent, FOLLOWS } from "./helpers/engineTyping.js";
 
 const isTestDb = isTestDatabase();
 afterAll(async () => { await pool.end(); });
@@ -56,6 +54,11 @@ async function world(label: string, mode: "apply" | "suggest" = "apply") {
   return { ...w, ai, write, person, suggested, typedInto };
 }
 
+/** The owner's editor types `updates` (ChangeSets) made on the text it joined with. */
+const submitTyping = (w: { ws: string; owner: Parameters<typeof collabRooms.submit>[0] }, id: string, joined: { client_id: string; version: number }, updates: unknown[]) =>
+  collabRooms.submit(w.owner, w.ws, id, joined.client_id, joined.version,
+    asSent(collabRooms.roomOf(w.ws, id)!.engine, joined.client_id, joined.version, updates) as Parameters<typeof collabRooms.submit>[5], undefined);
+
 describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
   it("does not change the paragraph a person just typed in: that change is suggested, the rest is saved", async () => {
     const w = await world("by-rewrite");
@@ -79,7 +82,7 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
     const id = await w.note(before);
     const read = before.replace(short, `${short} Typed.`);
     await w.person(id, before, read);
-    if (live) { collabRooms.listen(); await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null }); }
+    if (live) { collabRooms.listen(); await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null, follows: FOLLOWS }); }
     const answer = await w.write({ id, markdown: proposed, base_markdown: read });
     await collabRooms.reactionsSettled();
     expect(await w.body(id)).toBe(read);
@@ -169,11 +172,10 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
     try {
       collabRooms.listen();
       const frames: CollabFrame[] = [];
-      const joined = await collabRooms.join(w.owner, w.ws, id, (f) => frames.push(f), { admit: null });
+      const joined = await collabRooms.join(w.owner, w.ws, id, (f) => frames.push(f), { admit: null, follows: FOLLOWS });
       // the caret stands in the second paragraph; the third is typed into and not stored yet
       await collabRooms.cursor(w.owner, w.ws, id, { client_id: joined.client_id, version: joined.version, anchor: 20, head: 20 });
-      await collabRooms.submit(w.owner, w.ws, id, joined.client_id, joined.version,
-        [{ changes: ChangeSet.of({ from: text.length, insert: " typed" }, text.length).toJSON() }], undefined);
+      await submitTyping(w, id, joined, [{ changes: ChangeSet.of({ from: text.length, insert: " typed" }, text.length).toJSON() }]);
       const answer = await w.write({ id, markdown: "Top by AI.\n\nCaret by AI.\n\nEnd by AI.", base_markdown: text });
       expect(answer.held_back?.places).toBe(2);
       await collabRooms.reactionsSettled();
@@ -193,9 +195,8 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
     const w = await world("by-order");
     const id = await w.note("Person writes:");
     collabRooms.listen();
-    const joined = await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null });
-    await collabRooms.submit(w.owner, w.ws, id, joined.client_id, joined.version,
-      [{ changes: ChangeSet.of({ from: 14, insert: " alpha" }, 14).toJSON() }], undefined);
+    const joined = await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null, follows: FOLLOWS });
+    await submitTyping(w, id, joined, [{ changes: ChangeSet.of({ from: 14, insert: " alpha" }, 14).toJSON() }]);
     await w.write({ id, append: "An AI section." });
     await collabRooms.reactionsSettled();
     const room = collabRooms.roomOf(w.ws, id)!;
@@ -207,23 +208,21 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
   // A person types in a room (each letter one of a kind) while an AI writes the same note from what it read some steps ago: rewriting,
   // removing and splitting paragraphs, adding its own. Every letter the person typed stays; a paragraph holding one that the room
   // knows of is word for word as it was after each of the AI's writes; the editor, the room and the note end up with the same text.
-  it.each(["ot", "eg-walker"])("keeps what a person types while the AI writes beside them, engine %s", async (engine) => {
-    const before = process.env.ONDEN_COLLAB_ENGINE;
-    process.env.ONDEN_COLLAB_ENGINE = engine;
+  it("keeps what a person types while the AI writes beside them", async () => {
     const runs = Math.max(6, Math.round(PROPS_RUNS / 20));
     try {
       // (one connection code writes far more often here than a person's AI may in a minute)
       setRateLimiter({ check: async () => {}, reset: async () => {} });
-      const w = await world(`by-random-${engine}`);
+      const w = await world("by-random");
       collabRooms.listen();
       for (let run = 0; run < runs; run++) {
         const seed = seedFrom("AI_BESIDE_SEED") + run;
         const next = random(seed);
         const steps: string[] = [];
         const id = await w.note("one first mark\n\ntwo second mark\n\nthree third mark");
-        await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null, follows: ["eg-walker"] });
+        await collabRooms.join(w.owner, w.ws, id, () => {}, { admit: null, follows: FOLLOWS });
         const room = collabRooms.roomOf(w.ws, id)!;
-        const sim = new CollabEditorSim("typist", { join: (_p, canEdit, push) => room.join({ actorId: w.owner.id, name: w.owner.name, tokenId: undefined }, canEdit, push), engine: room.engine } as typeof room);
+        const sim = new CollabEditorSim("typist", { join: (_p, canEdit, push) => room.join({ actorId: w.owner.id, name: w.owner.name, tokenId: undefined }, canEdit, push) } as typeof room);
         const typed: string[] = [];
         const mine = /[\uE000-\uF8FF]/;
         const settle = async () => { await collabRooms.reactionsSettled(); while (sim.deliver()); };
@@ -283,7 +282,6 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
       }
     } finally {
       setRateLimiter(new InMemoryRateLimiter());
-      if (before === undefined) delete process.env.ONDEN_COLLAB_ENGINE; else process.env.ONDEN_COLLAB_ENGINE = before;
     }
   }, 240_000);
 });

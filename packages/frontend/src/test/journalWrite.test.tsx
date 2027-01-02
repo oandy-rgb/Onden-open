@@ -32,7 +32,7 @@ import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { dayNotes } from "../lib/data";
 import { makeDayNotes } from "../lib/data/dayNotes";
 import type { DataCtx } from "../lib/data/types";
-import { focusEditorWhenOpen, registerEditorControls } from "../lib/editorCaretStore";
+import { writeInEditor, registerEditorControls } from "../lib/editorCaretStore";
 import { useWriteDay } from "../modules/daily/useWriteDay";
 import DayNoteBody from "../modules/daily/day/DayNoteBody";
 
@@ -121,22 +121,22 @@ describe("useWriteDay", () => {
   });
 });
 
-describe("focusEditorWhenOpen", () => {
+describe("writeInEditor", () => {
   it("focuses the editor the moment it opens, and not before; a cancelled wait never focuses", async () => {
     vi.useFakeTimers();
     const focusAt = vi.fn();
     const controls = { scrollTo: vi.fn(), focusAt, placeCaret: vi.fn(), replaceText: vi.fn() };
-    focusEditorWhenOpen("n1", 7);
+    writeInEditor("n1");
     vi.advanceTimersByTime(200);
     expect(focusAt).not.toHaveBeenCalled();
     registerEditorControls("n1", controls);
     vi.advanceTimersByTime(100);
-    expect(focusAt).toHaveBeenCalledWith(7);
+    expect(focusAt).toHaveBeenCalledWith(Number.MAX_SAFE_INTEGER);
     vi.advanceTimersByTime(500);
     expect(focusAt).toHaveBeenCalledTimes(1);
     registerEditorControls("n1", null);
 
-    const cancel = focusEditorWhenOpen("n2", 0);
+    const cancel = writeInEditor("n2");
     cancel();
     registerEditorControls("n2", controls);
     vi.advanceTimersByTime(500);

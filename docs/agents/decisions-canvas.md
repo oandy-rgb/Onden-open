@@ -111,6 +111,8 @@
 - **輸入規則只在 `lib/ink/inputPolicy.ts`。** 設定 `penDraws`（預設開）：筆在任何工具下都畫，手指與滑鼠不受影響；兩個裝置層級偏好（不跟帳號同步）由 `lib/inkInputPrefs.ts` 一處讀寫：
   手指＝舊的 `inkStylusOnly`（`"1"`＝只捲動），筆＝`inkPenDraws`（`"0"`＝照工具列）。第一次偵測到筆（引擎 `onPenSeen` → `notePenSeen()`）只在這台裝置從沒選過手指設定時才把手指改成只捲動。
   「手指也能畫」固定在 `PageMoreMenu`，手寫頁、PDF、白板共用；工具列不放觸控筆開關。
+- **權限確認時落下的筆不掉**（`lib/gateStrokes.ts`、`components/GatePenBuffer.tsx`）：遮罩還透明時落在它上面的筆，只把指標事件記在記憶體；確認通過、
+  同一則筆記同一頁、仍可寫，才交回原本的收筆面，由引擎照平常畫與存。撤權、沒確認就放行（離線）、換頁、唯讀就丟。收筆面是任何走 `InkEngine.addPointerHandlers` 的元素，新的面不用另外接。
 - **引擎分開記「最後的繪圖工具」與「手形」**（`InkEngine.tool`／`hand`），`getTool()` 仍回傳工具列目前的樣子。
 - **筆 ↔ 橡皮擦的快捷動作**（`lib/ink/penShortcut.ts`，純狀態機；宿主用 `usePenShortcutTool(tool, setTool, enabled?)`，手寫頁、白板、PDF 已接）：
   網頁收不到側鍵本身，只認實機量到的間接訊號（懸空時 pen `buttons` 變化、約 150ms 後無前導指標的 `contextmenu`、畫到一半的 pen `pointercancel` 只保留已畫部分不切換），

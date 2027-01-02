@@ -32,7 +32,8 @@ export function judgeDelivery(
   return {
     base: read.base, incoming: read.incoming, last,
     commit() {
-      marks.set(writer, { ...own, n: last });
+      // (a mark never goes back: a delivery may hold none of the writer's own edits, its earlier ones being in `base`)
+      marks.set(writer, { ...own, n: Math.max(last, own?.n ?? 0) });
       for (const w of after) marks.set(w, { n: marks.get(w)!.n, followed: true });
       for (const w of carry ? new Set(record.edits.map(writerOf)) : []) {
         if (w !== writer && !after.includes(w) && lastOf(record.edits, w) > (marks.get(w)?.n ?? 0)) marks.set(w, { ...marks.get(w), n: lastOf(record.edits, w) });

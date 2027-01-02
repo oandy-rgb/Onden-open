@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame } from "@onden/contract";
 import { collabWork, Room, wireOf, type Person, type RoomStore, type RoomTiming } from "./room.js";
-import { createRoomEngine, sectionsOf } from "./engine.js";
+import { sectionsOf } from "./engine.js";
+import { editOf } from "../../test/helpers/engineTyping.js";
 import { ROOM_LIMITS } from "./limits.js";
 import { closeDatabase } from "../../dbClose.js";
 
@@ -13,7 +14,7 @@ type Write = { author: Person; base: string; text: string };
 const SLOW: RoomTiming = { idleFlushMs: 60_000, maxFlushMs: 60_000 };
 
 /** A room over a note that is just a string. `hold()` keeps the next saves waiting until it is called back. */
-function make(initial = "hello world", opts: { timing?: RoomTiming; eventId?: string | null; engine?: "ot" | "eg-walker" } = {}) {
+function make(initial = "hello world", opts: { timing?: RoomTiming; eventId?: string | null } = {}) {
   const note = { body: initial, event: 100, writes: [] as Write[], fail: false, gate: null as null | Promise<void>, answer: null as null | ((text: string) => { markdown: string; eventId: string | null }) };
   const store: RoomStore = {
     async write({ author, base, text }) {
@@ -25,8 +26,7 @@ function make(initial = "hello world", opts: { timing?: RoomTiming; eventId?: st
       return { markdown: text, eventId: String(++note.event) };
     },
   };
-  const room = new Room("n", initial, opts.eventId === undefined ? "100" : opts.eventId, store, opts.timing ?? SLOW, undefined,
-    createRoomEngine(opts.engine ?? "ot", initial, { maxLength: Number.MAX_SAFE_INTEGER }));
+  const room = new Room("n", initial, opts.eventId === undefined ? "100" : opts.eventId, store, opts.timing ?? SLOW);
   return { room, note };
 }
 function hold(note: { gate: null | Promise<void> }) {
@@ -40,10 +40,12 @@ function join(room: Room, actorId: string, extra: Partial<Person> = {}, canEdit 
   const of = <K extends CollabFrame["kind"]>(kind: K) => frames.filter((f): f is Extract<CollabFrame, { kind: K }> => f.kind === kind);
   return { id: joined.member.client_id, slot: joined.member.slot, joined, frames, of };
 }
-const change = (room: Room, at: number, text: string, remove = 0) => ChangeSet.of({ from: at, to: at + remove, insert: text }, room.text.length);
+const change = (room: Room, id: string, at: number, text: string, remove = 0) => editOf(room.engine, id, ChangeSet.of({ from: at, to: at + remove, insert: text }, room.text.length));
+/** `n` one-character inserts `gap` apart from `from`, as one edit of `id`. */
+const many = (room: Room, id: string, from: number, n: number) => editOf(room.engine, id, ChangeSet.of(Array.from({ length: n }, (_, i) => ({ from: from + i * 4, insert: "x" })), room.text.length));
 const type = (room: Room, id: string, at: number, text: string, remove = 0, key?: string) => {
   collabWork.clear(); // these tests are not about the share of the server's time, except where they say so
-  return room.submit(id, room.engine.version, [change(room, at, text, remove)], key);
+  return room.submit(id, room.engine.version, [change(room, id, at, text, remove)], key);
 };
 /** Lets a save that nobody is waiting for run to its end. */
 const settle = () => new Promise((r) => setImmediate(r));
@@ -219,10 +221,9 @@ describe("when typing is stored", () => {
     const { room, note } = make("a\n".repeat(20_000));
     const ann = join(room, "ann");
     // three batches in places of their own, together exactly the sections a stretch may be kept as
-    const many = (from: number, n: number) => ChangeSet.of(Array.from({ length: n }, (_, i) => ({ from: from + i * 4, insert: "x" })), room.text.length);
     for (const [from, n] of [[0, 2_500], [30_000, 2_499], [44_001, 1]] as const) {
       collabWork.clear();
-      expect(room.submit(ann.id, room.engine.version, [many(from, n)]).ok).toBe(true);
+      expect(room.submit(ann.id, room.engine.version, [many(room, ann.id, from, n)]).ok).toBe(true);
     }
     const whole = room.engine.since(0)!.slice(1).reduce((all, u) => all.compose(u.changes), room.engine.since(0)![0]!.changes);
     expect(sectionsOf(whole)).toBe(ROOM_LIMITS.segmentSections);
@@ -237,7 +238,7 @@ describe("when typing is stored", () => {
     const n = ROOM_LIMITS.batchSections / 2 - 1;
     for (let k = 0; k < 4; k++) {
       collabWork.clear();
-      expect(room.submit(ann.id, room.engine.version, [ChangeSet.of(Array.from({ length: n }, (_, i) => ({ from: k * 11_000 + 1 + i * 4, insert: "x" })), room.text.length)]).ok).toBe(true);
+      expect(room.submit(ann.id, room.engine.version, [many(room, ann.id, k * 11_000 + 1, n)]).ok).toBe(true);
     }
     await settle();
     expect(note.writes.length).toBeGreaterThan(0);
@@ -252,7 +253,7 @@ describe("when typing is stored", () => {
     for (let k = 0; k < batches; k++) {
       collabWork.clear();
       // two authors in turn: each batch stays its own stretch
-      expect(room.submit(two[k % 2]!.id, room.engine.version, [ChangeSet.of(Array.from({ length: n }, (_, i) => ({ from: i * 4, insert: "x" })), room.text.length)]).ok, `batch ${k}`).toBe(true);
+      expect(room.submit(two[k % 2]!.id, room.engine.version, [many(room, two[k % 2]!.id, 0, n)]).ok, `batch ${k}`).toBe(true);
     }
     expect(type(room, two[0]!.id, 0, "at the limit")).toMatchObject({ ok: true });
     expect(type(room, two[0]!.id, 0, "past it")).toEqual({ ok: false, reason: "too_old" });
@@ -298,7 +299,7 @@ describe("saved: how far the editors are told the note holds the room's text", (
     type(room, ann.id, 3, "d");
     type(room, bo.id, 4, "e");
     await room.external("abcd", "101");
-    expect(ann.of("saved")).toEqual([{ kind: "saved", version: 1 }]);
+    expect(ann.of("saved")).toEqual([{ kind: "saved", version: 1, start: true }]);
     expect(room.hasPendingEdits()).toBe(true);
     await room.flush();
     expect(note.writes).toEqual([{ author: { actorId: "bo", name: "bo" }, base: "abcd", text: "abcde" }]);
@@ -308,7 +309,7 @@ describe("saved: how far the editors are told the note holds the room's text", (
     const { room } = make("abc");
     const ann = join(room, "ann");
     await room.external("abc!", "101");
-    expect(ann.of("saved")).toEqual([{ kind: "saved", version: 1 }]);
+    expect(ann.of("saved")).toEqual([{ kind: "saved", version: 1, start: true }]);
     type(room, ann.id, 0, ">");
     await room.external("abc!?", "102");
     expect(ann.of("saved")).toHaveLength(1);
@@ -494,7 +495,7 @@ describe("an editor put out for good (seal)", () => {
     expect(await room.seal(ann.id)).toBe("abc mine");
     expect(note.body).toBe("abc mine");
     expect(bo.of("participants").at(-1)!.participants.map((p) => p.name)).toEqual(["bo"]);
-    expect(await room.handBack(ann.id, room.engine.version, [change(room, 0, "late")])).toBe(false); // though it would fit
+    expect(await room.handBack(ann.id, room.engine.version, [change(room, ann.id, 0, "late")])).toBe(false); // though it would fit
     expect(room.text).toBe("abc mine");
     expect(await room.seal(ann.id)).toBe("abc mine"); // asked again, the answer having been lost
   });
@@ -519,11 +520,13 @@ describe("a batch sent again", () => {
   it("gets the first answer, for the last two hundred batches", () => {
     const { room } = make("");
     const ann = join(room, "ann");
+    const first = change(room, ann.id, 0, "x");
     const send = (i: number) => type(room, ann.id, i, "x", 0, `k${i}`);
-    for (let i = 0; i < 200; i++) send(i);
-    expect(room.submit(ann.id, 0, [ChangeSet.of({ from: 0, insert: "x" }, 0)], "k0")).toEqual({ ok: true, repeated: true, version: 1 });
+    expect(room.submit(ann.id, 0, [first], "k0")).toMatchObject({ ok: true, version: 1 });
+    for (let i = 1; i < 200; i++) send(i);
+    expect(room.submit(ann.id, 0, [first], "k0")).toEqual({ ok: true, repeated: true, version: 1 });
     send(200);
-    expect(room.submit(ann.id, 0, [ChangeSet.of({ from: 0, insert: "x" }, 0)], "k0")).not.toHaveProperty("repeated");
+    expect(room.submit(ann.id, 0, [first], "k0")).not.toHaveProperty("repeated");
     expect(room.text).toBe("x".repeat(201)); // forgotten, it is still not typed twice
   });
 });
@@ -586,41 +589,40 @@ describe("how much one person may ask", () => {
     const ann = join(room, "ann");
     collabWork.charge("ann", ROOM_LIMITS.workMsPerSecond);
     expect(room.allow(ann.id, "updates")).toBe(false);
-    expect(room.submit(ann.id, 0, [change(room, 0, "x")])).toEqual({ ok: false, reason: "too_old" });
+    expect(room.submit(ann.id, 0, [change(room, ann.id, 0, "x")])).toEqual({ ok: false, reason: "too_old" });
     expect(room.setCursor(ann.id, 0, 0, 0)).toBe(false);
   });
 
   it("time is counted by the second: later work does not extend it, and a new second starts from nothing", () => {
-    collabWork.charge("p", 50, false, 1_000);
-    collabWork.charge("p", 20, false, 1_999);
+    collabWork.charge("p", 50, 1_000);
+    collabWork.charge("p", 20, 1_999);
     expect(collabWork.spentBy("p", 1_999)).toBe(70);
     expect(collabWork.spentBy("p", 2_000)).toBe(0);
-    collabWork.charge("p", 50, false, 3_000);
-    collabWork.charge("p", 5, false, 4_000);
+    collabWork.charge("p", 50, 3_000);
+    collabWork.charge("p", 5, 4_000);
     expect(collabWork.spentBy("p", 4_000)).toBe(5);
-    collabWork.charge("q", 5 * ROOM_LIMITS.workMsPerSecond, undefined, 1_000); // unless asked, a dear request holds nobody out longer
-    expect(collabWork.spentBy("q", 2_000)).toBe(0);
   });
 
   it("thousands of other people typing do not give anyone their share back", () => {
-    collabWork.charge("busy", 500, false, 1_000);
-    for (let i = 0; i <= 5_001; i++) collabWork.charge(`p${i}`, 1, false, 1_500);
+    collabWork.charge("busy", 500, 1_000);
+    for (let i = 0; i <= 5_001; i++) collabWork.charge(`p${i}`, 1, 1_500);
     expect(collabWork.spentBy("busy", 1_600)).toBe(500);
   });
 
-  it.each([["ot", false], ["eg-walker", true]] as const)("a caret or a typed batch is charged what it took (%s room)", (engine, held) => {
+  it("a caret or a typed batch is charged what it took", () => {
     for (const act of ["type", "caret"] as const) {
       collabWork.clear();
-      const { room } = make("abc", { engine });
+      const { room } = make("abc");
       const ann = join(room, "ann");
+      const typed = change(room, ann.id, 0, "x");
       let clock = 0;
       vi.spyOn(performance, "now").mockImplementation(() => (clock += 3_000));
-      if (act === "type") room.submit(ann.id, 0, engine === "ot" ? [change(room, 0, "x")] : [{ id: `${ann.id}:1`, parents: [], ops: [[0, 0, "x"]] }]);
+      if (act === "type") room.submit(ann.id, 0, [typed]);
       else room.setCursor(ann.id, 0, 0, 0);
       vi.restoreAllMocks();
       expect(collabWork.spentBy("ann"), act).toBe(3_000);
-      // in an experimental-engine room a request that dear keeps its sender out longer than the second
-      expect(collabWork.spentBy("ann", Date.now() + 5_000) > 0, act).toBe(held);
+      // a request that dear keeps its sender out longer than the second
+      expect(collabWork.spentBy("ann", Date.now() + 5_000), act).toBeGreaterThan(0);
     }
   });
 });

@@ -1,9 +1,9 @@
 // A room lets go of a note with words it never had: recorded typing takes the body over, and once the server has the words the
 // note says it is saved (not the "unsaved" the draft was left with while the room had it).
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
-import { NoteServer, Page, eachTestStartsClean, keptVersions, peopleOnNote, rooms, setTabs, tabs, times } from "./helpers/collabPages";
+import { NoteServer, Page, eachTestStartsClean, keptVersions, peopleOnNote, setTabs, tabs, times } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
@@ -23,9 +23,6 @@ it.each([["restarted and crashed", false], ["restarted and stored", true]] as co
 // holds words of it the second record does not know of. Every deployment does this to two people (or one person's two devices) who are typing.
 it.each((["two people", "one person twice"] as const).flatMap((who) => [[who, "stored", true], [who, "crashed", false]] as const))(
   "%s type on while the server restarts (%s): everything is in the note once, and nothing is left to put right by hand", async (who, _how, stored) => {
-    const before = rooms.kind;
-    onTestFinished(() => { rooms.kind = before; });
-    rooms.kind = "eg-walker";
     const { server, pages: [ann, bo] } = who === "two people" ? await peopleOnNote("ann", "bo") : await tabs("one", "another");
     if (who !== "two people") for (const page of [ann!, bo!]) { await page.load(); await page.open(); }
     ann!.type("‹a1›", 0);

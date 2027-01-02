@@ -3,7 +3,7 @@
 // random model's (modules/collab/typingModel.test.ts); these are the three cases the rule names.
 import { describe, expect, it } from "vitest";
 import type { LiveEdit } from "@onden/markdown/replay";
-import { judgeTyping, typingDay, type TypingDelivery } from "../spine/typingMarks.js";
+import { judgeTyping, typingDay, typingMarksTogether, type TypingDelivery } from "../spine/typingMarks.js";
 import { sha256Hex } from "../utils.js";
 
 const base = "X";
@@ -48,4 +48,16 @@ describe("judgeTyping: a mark past the record", () => {
   it("one of an editor it takes over from: refused", () => {
     expect(judge({ ann: 1, bo: 1, old: 4 }, ["old"])).toEqual({ kind: "unusable" });
   });
+});
+
+it("a delivery with none of the editor's own edits leaves what was taken of it taken", () => {
+  const carried = judgeTyping(
+    { writer: "ann", after: [], carry: true, room: { epoch: "e1", version: 3 },
+      record: { base: "a1 X", heads: ["ann:1"], edits: [{ id: "bo:1", parents: ["ann:1"], ops: [[4, 0, " b1"]] }], born: { ann: day, bo: day } } },
+    "a1 X b1", "ann-actor", (writer) => (writer === "ann" ? { n: 1, by: "ann-actor" } : null), (hash) => hash === sha256Hex("a1 X"), day,
+  );
+  if (carried.kind !== "save") throw new Error(carried.kind);
+  const versions = [[{ writer: "ann", n: 1, born: day, by: "ann-actor" }], carried.writes];
+  const together = typingMarksTogether(versions.map((writes) => ({ to: "2000-01-01", of: writes.map((w) => ({ ...w, at: day })) })));
+  expect(together?.of.map((m) => [m.writer, m.n])).toEqual([["ann", 1], ["bo", 1]]);
 });

@@ -1,25 +1,25 @@
-// The limits and refusals of the room's merge engines at their edges (engine.ts, limits.ts): what a note's editor is told, and
+// The limits and refusals of the room's engine at their edges (engine.ts, limits.ts): what a note's editor is told, and
 // that what is exactly as much as is allowed is still taken. engine.test.ts and egWalker.test.ts hold the ordinary behaviour.
 
 import { describe, expect, it } from "vitest";
 import { ChangeSet, Text } from "@codemirror/state";
 import type { EditOp, LiveEdit } from "@onden/markdown/replay";
-import { createCollabEngine, createRoomEngine, sectionsOf } from "./engine.js";
+import { createRoomEngine } from "./engine.js";
 import { ROOM_LIMITS } from "./limits.js";
 
 const insert = (len: number, at: number, text: string) => ChangeSet.of({ from: at, insert: text }, len);
 const BIG = 100_000_000;
 const edit = (id: string, parents: string[], ...ops: EditOp[]): LiveEdit => ({ id, parents, ops });
-const live = (text: string, maxLength = BIG) => createRoomEngine("eg-walker", text, { maxLength });
-/** `n` one-character inserts `gap` apart, from the text's start: 2n sections. */
-const scattered = (len: number, n: number, gap = 2) => ChangeSet.of(Array.from({ length: n }, (_, i) => ({ from: i * gap, insert: "x" })), len);
+const live = (text: string, maxLength = BIG) => createRoomEngine(text, { maxLength });
+/** The `n`th edit of `who`, made on the one before it. */
+const nth = (who: string, n: number, ...ops: EditOp[]): LiveEdit => edit(`${who}:${n}`, n === 1 ? [] : [`${who}:${n - 1}`], ...ops);
 
-describe("engine A: what a batch may cost to apply, to the character", () => {
+describe("what a batch may cost to apply, to the character", () => {
   const L = ROOM_LIMITS.batchLineChars;
   // two lines whose lengths and a two-character insert add up to exactly what a batch may cost
   const half = (L - 2) / 2;
-  const twoLines = () => createCollabEngine("a".repeat(half) + "\n" + "b".repeat(half), { maxLength: BIG });
-  const across = (text: string) => ChangeSet.of({ from: half - 1, to: half + 2, insert: text }, 2 * half + 1);
+  const twoLines = () => live("a".repeat(half) + "\n" + "b".repeat(half));
+  const across = (text: string) => nth("a", 1, [half - 1, 3, text]);
 
   it("a change over a line break costs both lines and what it inserts: exactly the limit is taken, one more is not", () => {
     expect(twoLines().receive(0, "a", [across("xx")]).ok).toBe(true);
@@ -30,115 +30,29 @@ describe("engine A: what a batch may cost to apply, to the character", () => {
 
   it("a change inside one line, up to its end, costs that line once", () => {
     const length = Math.floor(L * 0.6); // twice the line would be past the limit
-    const e = createCollabEngine("a".repeat(length) + "\nb", { maxLength: BIG });
-    expect(e.receive(0, "a", [ChangeSet.of({ from: length - 1, to: length, insert: "c" }, length + 2)]).ok).toBe(true);
+    const e = live("a".repeat(length) + "\nb");
+    expect(e.receive(0, "a", [nth("a", 1, [length - 1, 1, "c"])]).ok).toBe(true);
   });
 });
 
-describe("engine A: the other limits, at their edge", () => {
-  it("a text of exactly the longest a note may be is taken", () => {
-    const e = createCollabEngine("abc", { maxLength: 5 });
-    expect(e.receive(0, "a", [insert(3, 3, "de")]).ok).toBe(true);
-    expect(e.receive(1, "a", [insert(5, 5, "f")])).toEqual({ ok: false, reason: "too_large" });
-  });
-
-  const emptyOps = (sections: number, len: number) => ChangeSet.fromJSON([...Array.from({ length: sections - 1 }, () => [0]), len]);
-
-  it("a batch of exactly the sections a batch may have is taken", () => {
-    const change = emptyOps(ROOM_LIMITS.batchSections, 3);
-    expect(sectionsOf(change)).toBe(ROOM_LIMITS.batchSections);
-    expect(createCollabEngine("abc", { maxLength: 100 }).receive(0, "a", [change]).ok).toBe(true);
-  });
-
-  it("a batch sent with too many sections is refused even if, moved over what others did, it would have few", () => {
-    const len = 6_000;
-    const e = createCollabEngine("a".repeat(len), { maxLength: BIG });
-    const mine = scattered(len, ROOM_LIMITS.batchSections / 2 + 1);
-    expect(sectionsOf(mine)).toBeGreaterThan(ROOM_LIMITS.batchSections);
-    e.external(ChangeSet.of({ from: 0, to: len }, len)); // all the text is deleted: every insert lands at one place
-    expect(e.receive(0, "a", [mine])).toEqual({ ok: false, reason: "too_large" });
-    expect(e.doc.toString()).toBe("");
-  });
-
-  it("a batch that others' typing cut into too many sections is refused as placed", () => {
-    const len = 12_000;
-    const e = createCollabEngine("a\n".repeat(len / 2), { maxLength: BIG }) /* short lines: cheap to apply */;
-    e.external(scattered(len, ROOM_LIMITS.batchSections / 2 + 10));
-    const deleteAll = ChangeSet.of({ from: 0, to: len }, len); // two sections as sent
-    expect(e.receive(0, "a", [deleteAll])).toEqual({ ok: false, reason: "too_large" });
-    expect(e.version).toBe(1);
-  });
-
-  it("a batch whose moved changes have exactly the sections a batch may have is taken", () => {
-    const len = 12_000;
-    const e = createCollabEngine("a\n".repeat(len / 2), { maxLength: BIG }) /* short lines: cheap to apply */;
-    e.external(scattered(len, ROOM_LIMITS.batchSections / 2, 4)); // each insert cuts the deletion below once
-    const deleteAll = ChangeSet.of({ from: 0, to: len }, len);
-    const placed = e.receive(0, "a", [deleteAll]);
-    expect(placed.ok && sectionsOf(placed.accepted[0]!.changes)).toBe(ROOM_LIMITS.batchSections);
-  });
-
-  it("exactly as many changes times others' updates as a batch may ask is still placed", () => {
-    const others = 200, mine = ROOM_LIMITS.rebasePairs / others;
-    const e = createCollabEngine("", { maxLength: BIG });
-    for (let v = 0; v < others; v++) e.receive(v, "other", [insert(v, v, "o")]);
-    const batch = Array.from({ length: mine }, (_, i) => insert(i, i, "m"));
-    expect(e.receive(0, "a", batch).ok).toBe(true);
-    expect(e.doc.length).toBe(others + mine);
-  });
-
-  it("exactly the work a batch may ask, counted in sections, is still placed, and one more change is too much", () => {
-    // 50 updates of 4,999 sections each (deletions spread over the text), and changes that change nothing (one section each):
-    // moving one over one costs 5,000, so 50 × 4 of them are exactly the limit
-    const updates = 50, cuts = 2_499, len = updates * cuts + 10_000;
-    const e = createCollabEngine("a".repeat(len), { maxLength: BIG });
-    let now = len;
-    for (let v = 0; v < updates; v++) {
-      e.external(ChangeSet.of(Array.from({ length: cuts }, (_, i) => ({ from: 1 + i * 2, to: 2 + i * 2 })), now));
-      now -= cuts;
-    }
-    expect(sectionsOf(e.since(0)![0]!.changes)).toBe(4_999);
-    const mine = (ROOM_LIMITS.rebaseSections / updates) / 5_000;
-    expect(mine).toBe(4);
-    const nothing = (n: number) => Array.from({ length: n }, () => ChangeSet.empty(len));
-    // the refused one first: it places nothing, so the same room serves both
-    expect(e.receive(0, "a", nothing(mine + 1))).toEqual({ ok: false, reason: "too_old" });
-    expect(e.receive(0, "a", nothing(mine))).toMatchObject({ ok: true });
-  });
-});
-
-describe("engine A: what a client is told when the room cannot take what it sent", () => {
-  it.each([["a word", ["garbage"]], ["an object", [{}]], ["nothing", [null]]])("something that is not a change (%s) is bad changes, not a fault", (_name, sent) => {
-    const e = createCollabEngine("abc", { maxLength: 100 });
-    expect(e.receive(0, "a", sent)).toEqual({ ok: false, reason: "bad_changes" });
-    expect(e.version).toBe(0);
-  });
-
-  it("a change of the wrong length, made against a version behind, is bad changes, not a fault", () => {
-    const e = createCollabEngine("abc", { maxLength: 100 });
-    e.receive(0, "other", [insert(3, 0, "o")]);
-    expect(e.receive(0, "a", [insert(3, 0, "x"), insert(9, 0, "y")])).toEqual({ ok: false, reason: "bad_changes" });
-    expect(e.receive(0, "a", [insert(4, 0, "x")])).toEqual({ ok: false, reason: "bad_changes" });
-    expect(e.version).toBe(1);
-  });
-
+describe("what a client is told when the room cannot take what it sent", () => {
   it.each([-1, 0.5, 2, Number.NaN])("version %s, which the room never had, is refused and nothing is placed", (version) => {
-    const e = createCollabEngine("abc", { maxLength: 100 });
-    e.receive(0, "other", [insert(3, 0, "o")]);
-    expect(e.receive(version, "a", [insert(3, 0, "x")])).toEqual({ ok: false, reason: "ahead" });
+    const e = live("abc", 100);
+    e.receive(0, "other", [nth("other", 1, [0, 0, "o"])]);
+    expect(e.receive(version, "a", [nth("a", 1, [0, 0, "x"])])).toEqual({ ok: false, reason: "ahead" });
     expect(e.version).toBe(1);
   });
 
   it("a reconnecting editor that names a version the room has not reached gets no replay (it joins again)", () => {
-    const e = createCollabEngine("abc", { maxLength: 100 });
-    e.receive(0, "a", [insert(3, 0, "o")]);
+    const e = live("abc", 100);
+    e.receive(0, "a", [nth("a", 1, [0, 0, "o"])]);
     expect(e.since(1)).toEqual([]);
     expect(e.since(2)).toBeNull();
   });
 
   it("an old request that arrives again after the same editor has sent more is answered, and adds nothing", () => {
-    const e = createCollabEngine("abc", { maxLength: 100 });
-    const first = insert(3, 3, "d"), second = insert(4, 4, "e");
+    const e = live("abc", 100);
+    const first = nth("a", 1, [3, 0, "d"]), second = nth("a", 2, [4, 0, "e"]);
     e.receive(0, "a", [first]);
     e.receive(1, "a", [second]);
     expect(e.receive(0, "a", [first])).toEqual({ ok: true, accepted: [], version: 2 });
@@ -146,30 +60,30 @@ describe("engine A: what a client is told when the room cannot take what it sent
   });
 
   it("an editor far ahead of its own confirmations sends everything again and is answered, however much it was", () => {
-    const n = Math.ceil(Math.sqrt(ROOM_LIMITS.rebasePairs)) + 1;
-    const e = createCollabEngine("", { maxLength: BIG });
-    const batch = Array.from({ length: n }, (_, i) => insert(i, i, "x"));
-    batch.forEach((change, v) => e.receive(v, "a", [change]));
+    const n = 1_000;
+    const e = live("");
+    const batch = Array.from({ length: n }, (_, i) => nth("a", i + 1, [i, 0, "x"]));
+    batch.forEach((one, v) => e.receive(v, "a", [one]));
     expect(e.receive(0, "a", batch)).toEqual({ ok: true, accepted: [], version: n });
     expect(e.doc.length).toBe(n);
   });
 });
 
-describe("engine A: what the room keeps for those behind", () => {
+describe("what the room keeps for those behind", () => {
   it("keeps as many updates as it says, and lets the oldest go at one more", () => {
-    const e = createCollabEngine("", { maxLength: BIG });
-    for (let v = 0; v < ROOM_LIMITS.keptUpdates; v++) e.receive(v, "a", [insert(v, v, "x")]);
+    const e = live("");
+    for (let v = 0; v < ROOM_LIMITS.keptUpdates; v++) e.receive(v, "a", [nth("a", v + 1, [v, 0, "x"])]);
     expect(e.since(0)).toHaveLength(ROOM_LIMITS.keptUpdates);
-    e.receive(ROOM_LIMITS.keptUpdates, "a", [insert(ROOM_LIMITS.keptUpdates, 0, "y")]);
+    e.receive(ROOM_LIMITS.keptUpdates, "a", [nth("a", ROOM_LIMITS.keptUpdates + 1, [ROOM_LIMITS.keptUpdates, 0, "y"])]);
     expect(e.since(0)).toBeNull();
     expect(e.since(1)).toHaveLength(ROOM_LIMITS.keptUpdates);
   });
 
   it("keeps exactly the text it has room for, and the newest update however heavy", () => {
     const half = ROOM_LIMITS.keptChars / 2 - ROOM_LIMITS.charsPerSection; // one section each, weighing a half of the budget
-    const e = createCollabEngine("", { maxLength: BIG });
-    e.receive(0, "a", [insert(0, 0, "x".repeat(half))]);
-    e.receive(1, "a", [ChangeSet.of({ from: 0, to: half, insert: "y".repeat(half) }, half)]);
+    const e = live("");
+    expect(e.receive(0, "a", [nth("a", 1, [0, 0, "x".repeat(half)])]).ok).toBe(true);
+    expect(e.receive(1, "a", [nth("a", 2, [0, half, "y".repeat(half)])]).ok).toBe(true);
     expect(e.since(0)).toHaveLength(2);
     e.external(insert(half, 0, "y".repeat(ROOM_LIMITS.keptChars + 1)));
     expect(e.since(e.version - 1)).toHaveLength(1);
@@ -177,15 +91,17 @@ describe("engine A: what the room keeps for those behind", () => {
   });
 
   it("after letting old updates go, a client a little behind is still placed over the right ones", () => {
-    const e = createCollabEngine("", { maxLength: BIG });
+    const e = live("");
     const n = ROOM_LIMITS.keptUpdates + 5;
-    for (let v = 0; v < n; v++) e.receive(v, "a", [insert(v, v, "x")]);
-    expect(e.receive(n - 2, "b", [insert(n - 2, 0, "<"), insert(n - 1, n - 1, ">")]).ok).toBe(true);
+    for (let v = 0; v < n; v++) e.receive(v, "a", [nth("a", v + 1, [v, 0, "x"])]);
+    // made on the text two updates back: one insert at its start, one at its end
+    const behind = [edit("b:1", [`a:${n - 2}`], [0, 0, "<"]), edit("b:2", ["b:1"], [n - 1, 0, ">"])];
+    expect(e.receive(n - 2, "b", behind).ok).toBe(true);
     expect(e.doc.toString()).toBe("<" + "x".repeat(n) + ">");
   });
 });
 
-describe("engine B: the limits, at their edge", () => {
+describe("the limits, at their edge", () => {
   const L = ROOM_LIMITS.batchLineChars;
   const long = "a".repeat(L / 2);
   const inLine = (id: string, parents: string[]) => edit(id, parents, [0, 1, "b"]);

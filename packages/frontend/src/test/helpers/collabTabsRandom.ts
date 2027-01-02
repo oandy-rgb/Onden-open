@@ -1,6 +1,6 @@
 // Tabs of one person on a shared note, doing at random everything a tab can do: every typed line ends in the note once, or
-// is kept for the person and told. One test file per merge engine of the room (collabTabs.ot.test.ts, collabTabs.egWalker.test.ts), because
-// each simulated tab's modules stay in memory until the file ends.
+// is kept for the person and told. One test file for pages that stay in their room over a cut (collabTabs.egWalker.test.ts) and one for pages
+// that end their session (collabTabs.cutEnds.test.ts), because each simulated tab's modules stay in memory until the file ends.
 //
 //   COLLAB_TAB_SEED=<the seed a red test names> COLLAB_TAB_RUNS=40 npx vitest run src/test/collabTabs
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -91,12 +91,13 @@ const FIRST_SEED = seedFrom("COLLAB_TAB_SEED");
 const TAB_SEEDS = Array.from({ length: 8 }, (_, i) => FIRST_SEED + i);
 const TAB_RUNS = Number(process.env.COLLAB_TAB_RUNS ?? 40);
 
-/** The whole suite against rooms of one merge engine; called once by that engine's test file. */
-export function tabsAtRandom(engine: typeof rooms.kind) {
+/** The whole suite with a cut page that stays in its room, or ends its session (`rooms.stays`); called once by that way's test file. */
+export function tabsAtRandom(stays: boolean) {
+  const mode = stays ? "stays in the room" : "ends its session";
   eachTestStartsClean();
-  beforeEach(() => { rooms.kind = engine; });
+  beforeEach(() => { rooms.stays = stays; });
 
-  describe(`engine ${engine}: tabs of one person: typing, cuts, freezes, takeovers, closes, kills and restarts`, () => {
+  describe(`a cut page that ${mode}: tabs of one person: typing, cuts, freezes, takeovers, closes, kills and restarts`, () => {
     for (const seed of TAB_SEEDS) {
       it(`seed ${seed}, ${TAB_RUNS} runs: every line stands once, or is kept and told`, async () => {
         const total = { freezes: 0, takeovers: 0, closes: 0, kills: 0, restarts: 0, composed: 0, typed: 0, inKept: 0, inConflict: 0, vanished: 0 };
@@ -104,7 +105,7 @@ export function tabsAtRandom(engine: typeof rooms.kind) {
           const one = await runTabs(seed, index);
           for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += one[key];
         }
-        console.log(`[collab-tabs] engine=${engine} seed=${seed} runs=${TAB_RUNS} ${JSON.stringify(total)}`);
+        console.log(`[collab-tabs] stays=${stays} seed=${seed} runs=${TAB_RUNS} ${JSON.stringify(total)}`);
       }, 600_000);
     }
   });

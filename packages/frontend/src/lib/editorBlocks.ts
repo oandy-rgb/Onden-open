@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { blocksParsable, blockTagSlot, mayHaveBlocks, parseBlocks, taskBoxEdit, type ParsedBlock, type Span } from "@onden/markdown";
+import { blocksParsable, blockTagSlot, lineMarkerLength, mayHaveBlocks, parseBlocks, taskBoxEdit, type ParsedBlock, type Span } from "@onden/markdown";
 import { functionOfWord, functionWord, type BlockFunction } from "@onden/markdown/block-functions";
 import { trailingGroups } from "@onden/markdown/block-id";
 import { appendAll } from "@onden/markdown/contract";
@@ -379,11 +379,18 @@ function keepTagged(markdown: string, tag: HeldTag): MarkdownChange[] | null {
   if (!trailing) return below.trim() === "" ? null : keeps([apart], tag.from);
   // What keepTaskLineBreak would have done had it not waited for the IME: the line break back after the tag.
   if (tag.broke) return keeps([{ from: tag.to, to: tag.to, insert: "\n" }], tag.from) ?? keeps([{ from: tag.to, to: tag.to, insert: "\n\n" }], tag.from);
+  const lineStart = markdown.lastIndexOf("\n", tag.from - 1) + 1;
+  const blank = (at: number) => markdown[at] === " " || markdown[at] === "\t";
+  // The blank after the line's marks (`- [ ] `) is theirs: without it the line is no list item or has no box. An item
+  // with no words yet has only that blank before the tag, so it stays and the ones typed after the tag go instead.
+  const marks = lineStart + lineMarkerLength(markdown.slice(lineStart, tag.from));
   let from = tag.from;
-  while (markdown[from - 1] === " " || markdown[from - 1] === "\t") from--;
+  while (from > marks && blank(from - 1)) from--;
+  let to = tag.to;
+  if (from === marks) while (blank(to)) to++;
   const end = markdown.slice(0, eol).trimEnd().length;
-  const move = [{ from, to: tag.to, insert: "" }, { from: end, to: end, insert: ` ${markdown.slice(tag.from, tag.to)}` }];
-  const at = end - (tag.to - from) + 1;
+  const move = [{ from, to, insert: "" }, { from: end, to: end, insert: ` ${markdown.slice(tag.from, tag.to)}` }];
+  const at = end - (to - from) + 1;
   // Words after the tag AND a line under it (one paste): move the one, set the other apart.
   return keeps(move, at) ?? (below.trim() !== "" ? keeps([...move, apart], at) : null);
 }

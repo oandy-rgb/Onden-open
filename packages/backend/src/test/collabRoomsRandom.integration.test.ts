@@ -13,7 +13,7 @@
 // Every word is one character of its own (Private Use Area), so counting them is exact and a position never splits one.
 //
 // A red run prints the steps it took. They replay without the generator:  COLLAB_ROOM_TRACE='<the printed JSON>' (or the path of a file holding it).
-// More runs: PROPS_RUNS (one run per 40 of it, both merge engines in turn). Seed: PROPS_SEED or COLLAB_ROOM_SEED.
+// More runs: PROPS_RUNS (one run per 40 of it). Seed: PROPS_SEED or COLLAB_ROOM_SEED.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
@@ -93,7 +93,6 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
   const savedTiming = { ...collabRooms.timing };
   const limits = ROOM_LIMITS as unknown as { joinsPerTenSeconds: number; streamsPerTenSeconds: number; workMsPerSecond: number; perSecond: { updates: number; cursor: number } };
   const savedLimits = structuredClone(ROOM_LIMITS) as unknown as typeof limits;
-  const savedEngine = process.env.ONDEN_COLLAB_ENGINE;
   /** How often each thing really happened, over all runs. */
   const happened = new Map<string, number>();
   const count = (what: string) => happened.set(what, (happened.get(what) ?? 0) + 1);
@@ -122,7 +121,6 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
     collabRooms.stopListening();
     Object.assign(collabRooms.timing, savedTiming);
     Object.assign(limits, savedLimits);
-    if (savedEngine === undefined) delete process.env.ONDEN_COLLAB_ENGINE; else process.env.ONDEN_COLLAB_ENGINE = savedEngine;
     if (WS) { await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [WS]); await deleteWorkspaceActors(WS); }
   });
 
@@ -760,8 +758,7 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
   const runs = Math.max(2, Math.ceil(PROPS_RUNS / 40));
   const trace = process.env.COLLAB_ROOM_TRACE;
 
-  it.each(["ot", "eg-walker"])("a word deleted in the room stays deleted when a save from outside changed text next to it, engine %s", async (engine) => {
-    process.env.ONDEN_COLLAB_ENGINE = engine;
+  it("a word deleted in the room stays deleted when a save from outside changed text next to it", async () => {
     await play([
       ["external", 1, 0.341, 0.064], ["comeBack", 3, 0.139, 0.249], ["external", 2, 0.792, 0.995], ["type", 3, 0.953, 0.805],
       ["type", 0, 0.16, 0.325], ["lostAnswer", 0, 0.41, 0.491], ["comeBack", 2, 0.593, 0.5], ["emptyRoom", 3, 0.625, 0.38],
@@ -771,24 +768,20 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
   });
 
   // The batch resent after a lost answer was made before the delete, so the room has not accepted the deletion: it goes with the hand-back.
-  it.each(["ot", "eg-walker"])("a resent batch does not carry what was deleted after it was made, engine %s", async (engine) => {
-    process.env.ONDEN_COLLAB_ENGINE = engine;
+  it("a resent batch does not carry what was deleted after it was made", async () => {
     await play([["lostAnswer", 3, 0.442, 0.746], ["delete", 3, 0.782, 0.507], ["send", 3, 0.532, 0.005], ["emptyRoom", 0, 0.31, 0.363]]);
   });
 
-  it(trace ? "replays the given steps" : `keeps every word through ${runs} random runs, both merge engines`, async () => {
+  it(trace ? "replays the given steps" : `keeps every word through ${runs} random runs`, async () => {
     if (trace) {
       const steps = JSON.parse(existsSync(trace) ? readFileSync(trace, "utf8") : trace) as Step[];
-      process.env.ONDEN_COLLAB_ENGINE = process.env.COLLAB_ROOM_ENGINE ?? "ot";
       await play(steps);
       return;
     }
     for (let run = 0; run < runs; run++) {
-      const engine = run % 2 === 0 ? "ot" : "eg-walker";
-      process.env.ONDEN_COLLAB_ENGINE = engine;
       try { await play(generate(seed + run, 110)); }
       catch (error) {
-        throw new Error(`${(error as Error).message}\n\nreplay: COLLAB_ROOM_SEED=${seed} PROPS_RUNS=${PROPS_RUNS} (run ${run}, engine ${engine}; with a trace set COLLAB_ROOM_ENGINE=${engine})`, { cause: error });
+        throw new Error(`${(error as Error).message}\n\nreplay: COLLAB_ROOM_SEED=${seed} PROPS_RUNS=${PROPS_RUNS} (run ${run})`, { cause: error });
       }
     }
     const names = [...KINDS, "taken off", "lowered to suggesting", "stream refused after being taken off", "typing refused after being taken off", "watcher taken off", "answer lost", "typed while out", "typed while dropped", "hand-back stored words", "screen compared", "note compared", "room closed empty"];

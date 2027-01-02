@@ -2,9 +2,9 @@
 // do, that nothing else opens to that credential, and everything that must stop it (removal, a second person, a stale turn code, another editor's id).
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
+import { FOLLOWS } from "./helpers/engineTyping.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame, CollabJoin } from "@onden/contract";
 import { pool, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
@@ -42,11 +42,10 @@ const { app } = await import("../app.js");
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const code = () => randomBytes(32).toString("base64url");
-// (the listeners are the routes', started once when the app is assembled: stopped only after both engines have run)
+// (the listeners are the routes', started once when the app is assembled: stopped only after the tests have run)
 afterAll(async () => { collabRooms.stopListening(); await pool.end(); });
 
-// every scenario with each merge engine a room may run (services/collabFlag.ts): what a device types is in that engine's own form
-describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a live-editing room (engine %s)", (engine) => {
+describe.skipIf(!isTestDb)("a device joins a live-editing room", () => {
   let owner: ActorCtx;
   let note = "";
   type Device = { id: string; node: string; credential: string; turn: string | null };
@@ -74,11 +73,9 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     d.turn = next;
     return (await res.json()) as CollabJoin;
   }
-  const engines = engine === "ot" ? [] : [engine];
-  /** One insertion as editor `a` sends it; `nth`: how many it has sent with this one (engine B numbers them). */
-  const typed = (a: CollabJoin, len: number, at: number, text: string, nth = 1) => [{ changes: engine === "ot"
-    ? ChangeSet.of({ from: at, insert: text }, len).toJSON()
-    : { id: `${a.client_id}:${nth}`, parents: nth === 1 ? [] : [`${a.client_id}:${nth - 1}`], ops: [[at, 0, text]] } }];
+  const engines = FOLLOWS;
+  /** One insertion as editor `a` sends it; `nth`: how many it has sent with this one. */
+  const typed = (a: CollabJoin, at: number, text: string, nth = 1) => [{ changes: { id: `${a.client_id}:${nth}`, parents: nth === 1 ? [] : [`${a.client_id}:${nth - 1}`], ops: [[at, 0, text]] } }];
   const codeIn = async (res: Response) => ((await res.json()) as { error?: string; code?: string });
   /** Everything the stream says until it ends (or two seconds pass). */
   async function framesUntilEnd(res: Response): Promise<{ frames: CollabFrame[]; ended: boolean }> {
@@ -103,10 +100,9 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     collabRooms.timing.flush = { idleFlushMs: 600_000, maxFlushMs: 600_000 };
   });
   beforeEach(async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", engine);
     note = (await seedQ<{ id: string }>(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content','Door note',$2,'hello') RETURNING id::text`, [WS, randomUUID()])).rows[0]!.id;
   });
-  afterEach(async () => { vi.unstubAllEnvs(); collabRooms.closeAll(); await collabRooms.reactionsSettled(); await q(`DELETE FROM sync_peers WHERE workspace_id = $1`, [WS]); });
+  afterEach(async () => { collabRooms.closeAll(); await collabRooms.reactionsSettled(); await q(`DELETE FROM sync_peers WHERE workspace_id = $1`, [WS]); });
   afterAll(async () => {
     if (!WS) return;
     await setWorkspaceOwner(WS, null);
@@ -118,15 +114,15 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const d = await device();
     const a = await join(d);
     expect(a.doc).toBe("hello");
-    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, 5, " there") })).status).toBe(200);
+    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, " there") })).status).toBe(200);
     const sealed = await send(d, "/seal", { client_id: a.client_id });
     expect(await sealed.json()).toEqual({ sealed: true, markdown: "hello there" });
     expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note])).rows[0]!.markdown).toBe("hello there");
     const events = await q<{ device_id: string; actor_id: string }>(`SELECT device_id, actor_id FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED'`, [note]);
     expect(events.rows).toEqual([{ device_id: d.node, actor_id: owner.id }]);
     // nothing sent afterwards is taken, and asking again (the answer was lost) says the same
-    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version + 1, updates: typed(a, 11, 0, "x", 2) })).status).toBe(409);
-    const late = await send(d, "/handback", { client_id: a.client_id, version: a.version + 1, updates: typed(a, 11, 0, "x", 2) });
+    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version + 1, updates: typed(a, 0, "x", 2) })).status).toBe(409);
+    const late = await send(d, "/handback", { client_id: a.client_id, version: a.version + 1, updates: typed(a, 0, "x", 2) });
     expect(await late.json()).toEqual({ stored: false });
     expect(await (await send(d, "/seal", { client_id: a.client_id })).json()).toEqual({ sealed: true, markdown: "hello there" });
   });
@@ -153,7 +149,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const { frames, ended } = await reading;
     expect(frames.at(-1)).toEqual({ kind: "closed", reason: "removed" });
     expect(ended).toBe(true);
-    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, 0, "x") })).status).toBe(401);
+    expect((await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 0, "x") })).status).toBe(401);
     expect(collabRooms.roomOf(WS, note)!.memberIds()).toEqual([b.client_id]);
   });
 
@@ -162,7 +158,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const a = await join(d);
     const other = await device();
     await join(other);
-    expect((await send(other, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, 0, "x") })).status).toBe(403);
+    expect((await send(other, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 0, "x") })).status).toBe(403);
     expect((await send(other, "/seal", { client_id: a.client_id })).status).toBe(403);
   });
 
@@ -170,7 +166,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const d = await device();
     const a = await join(d);
     const stale = { ...d, turn: code() };
-    const res = await send(stale, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, 0, "x") });
+    const res = await send(stale, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 0, "x") });
     expect([res.status, (await codeIn(res)).error]).toEqual([409, "peer_turn_stale"]);
     // only refused: the device itself goes on
     expect((await send(d, "/cursor", { client_id: a.client_id, version: a.version, anchor: 0, head: 0 })).status).toBe(200);
@@ -181,7 +177,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
 
   it("refuses a device that has not finished joining", async () => {
     const d = await device({ joined: false });
-    const res = await send(d, "/join", { turn: null, next: code() });
+    const res = await send(d, "/join", { turn: null, next: code(), engines });
     expect([res.status, (await codeIn(res)).error]).toEqual([409, "peer_assumption_not_joined"]);
   });
 
@@ -190,7 +186,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const a = await join(d);
     const second = await persistActor(WS, { id: "", name: "Second", role: "editor", type: "human" });
     try {
-      const res = await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 5, 0, "x") });
+      const res = await send(d, "/updates", { client_id: a.client_id, version: a.version, updates: typed(a, 0, "x") });
       expect([res.status, (await codeIn(res)).error]).toEqual([409, "peer_assumption_members"]);
       const entry = collabRooms.entryOf(WS, note)!;
       entry.recheckedAt = 0;
@@ -210,7 +206,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const own = note;
     note = (await seedQ<{ id: string }>(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content','Theirs',$2,'secret') RETURNING id::text`, [elsewhere, randomUUID()])).rows[0]!.id;
     try {
-      const res = await send(d, "/join", { turn: null, next: code() });
+      const res = await send(d, "/join", { turn: null, next: code(), engines });
       expect(res.status).toBe(404);
       expect(await res.text()).not.toContain("secret");
     } finally {
@@ -222,7 +218,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
   it("a device removed while it is joining is not let in", async () => {
     const d = await device();
     whileTheRoomIsMade = async () => { await removeMyDevice(owner, d.id); };
-    const res = await send(d, "/join", { turn: null, next: code() });
+    const res = await send(d, "/join", { turn: null, next: code(), engines });
     expect(res.status).not.toBe(200);
     expect(collabRooms.roomOf(WS, note)?.memberIds() ?? []).toEqual([]);
   });
@@ -244,7 +240,7 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     const d = await device();
     const real = note;
     note = "00000000-0000-4000-8000-000000000000";
-    expect((await send(d, "/join", { turn: null, next: code() })).status).toBe(404);
+    expect((await send(d, "/join", { turn: null, next: code(), engines })).status).toBe(404);
     note = real;
     await join(d);
   });
@@ -254,18 +250,17 @@ describe.skipIf(!isTestDb).each(["ot", "eg-walker"] as const)("a device joins a 
     await join(d);
     const other = await device();
     other.turn = code();
-    expect((await send(other, "/join", { turn: other.turn, next: code() })).status).toBe(409);
+    expect((await send(other, "/join", { turn: other.turn, next: code(), engines })).status).toBe(409);
     expect(collabRooms.roomOf(WS, note)!.memberIds()).toHaveLength(1);
   });
 
   it("refuses a device whose page does not follow the room's engine, and leaves its turn code as it was", async () => {
-    vi.stubEnv("ONDEN_COLLAB_ENGINE", "eg-walker");
     const d = await device();
     const res = await send(d, "/join", { turn: d.turn, next: code() });
     expect([res.status, (await codeIn(res)).error]).toEqual([409, "collab_engine"]);
     expect(collabRooms.roomOf(WS, note)!.memberIds()).toEqual([]);
     // the same code as before still joins
-    const again = await send(d, "/join", { turn: d.turn, next: code(), engines: ["eg-walker"] });
+    const again = await send(d, "/join", { turn: d.turn, next: code(), engines });
     expect([again.status, ((await again.json()) as CollabJoin).doc]).toEqual([200, "hello"]);
   });
 });

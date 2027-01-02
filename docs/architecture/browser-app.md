@@ -3,7 +3,7 @@
 > 狀態：現行（最後確認 2026-12-24；沒有網路也能打開見 §23；開機順序見 §1.1（含開啟步驟與卡住提示）；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19；當業主自己的裝置之一見 §20；損壞檢查見 §22）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
-> 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/**, packages/frontend/src/lib/keptProgram.ts, scripts/browserProgram.mjs, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs, packages/frontend/src/lib/deviceMode.ts
+> 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/**, packages/frontend/src/lib/keptProgram.ts, scripts/browserProgram.mjs, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs, packages/frontend/src/lib/deviceMode.ts, packages/frontend/src/lib/ownCopyHandoff.ts
 
 打開一個靜態網址，就有一個完整、能寫筆記的 Onden：後端是同一套 `packages/backend` 的 `app`，跑在這個頁面的 Web Worker 裡，
 資料庫是 PGlite；資料只存在這個瀏覽器。正式伺服器的行為與正式版的開機 JS 預算都沒有改動。
@@ -877,7 +877,7 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
 **驗證**：`e2e/browser-app/offlineOpen.mjs`（整個瀏覽器關掉再開、隨機切斷下載、換到第二個建置再斷網；`run-all.mjs` 跑桌面與手機視窗）、`src/test/keptProgramWorker.test.ts`（worker 的規則，隨機斷線）。
 **沒驗**：WebKit／Safari 與 Firefox 沒跑；實機沒跑；慢網路下安裝超過瀏覽器給 Service Worker 的時間上限（約 5 分鐘）時，會靠下一次打開接著抓，沒有實測。主機若改寫檔案內容（例如自動注入腳本），雜湊永遠對不上，就永遠不說「可以離線打開」。
 
-## 24. 和伺服器網頁同一個網址（2026-12，入口還沒做）
+## 24. 和伺服器網頁同一個網址
 
 伺服器的前端映像多建一份這個瀏覽器版（`--local-node`，和網頁同一個 `ONDEN_BUILD_ID`），放在 `/own/`（`packages/frontend/docker/Dockerfile`）；nginx 把少斜線的 `/own` 轉到 `/own/`。沒有人選它時不會下載。
 
@@ -894,12 +894,23 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
 
 **建置記憶體**：映像裡的兩個建置（網頁、`/own/`）尖峰各約 2.7 GB（2026-12 在 4 核 16 GB 容器量的整組行程常駐記憶體），所以 Dockerfile 讓第二個等第一個做完；正式主機沒有 swap。
 
-**驗證**：`e2e/browser-app/ownCopySameAddress.mjs`（真的伺服器、Astro 網頁和 `/own/`，無頭 Chromium；`persist()` 由腳本答應）、`src/test/deviceMode.test.ts`、`src/test/serviceWorkerCache.test.ts`。
+**驗證**：`e2e/browser-app/ownCopySameAddress.mjs`、`e2e/browser-app/chooseOwnCopy.mjs`（真的伺服器、Astro 網頁和 `/own/`，無頭 Chromium；`persist()` 由腳本答應；後者含關掉的、開著的、收不到通知的第二個伺服器分頁）、`src/test/deviceMode.test.ts`、`src/test/ownCopyHandoff.test.ts`、`src/test/letGoHeld.test.ts`、`src/test/serviceWorkerCache.test.ts`。
 
-**入口（提案第 5 片）還缺**：
-- 「這台裝置」的選擇，以及在 `lib/deviceMode.ts` 寫下選擇的那個切換；`BrowserAppShell` 在下載完成前（還是 `localTrial`）不該給人看範例筆記。
-- 手機瀏覽器不能選、成員／佇列／草稿的檢查、`persist()` 被拒時的說明（提案第 2 節）。
-- `/own/` 裡指向「伺服器的網頁」的連結（成員管理，`settings/spacesAndMembers/SpacesAndMembers.tsx`）在同一個網址會被轉回 `/own/`；別處給的、要在伺服器網頁開的 `/?…` 連結（邀請、配對、授權 AI 程式）也一樣被轉走：要決定伺服器的那一頁怎麼開。
+**入口**：伺服器網頁的設定 › 資料與備份 › 我的裝置，這台裝置那一列的「這台怎麼存…」（`settings/DeviceStoreDialog.tsx`）。換好之後，自己那一份只有「這台裝置」那一區的「改回連著伺服器…」，那一列不再放第二個做同一件事的按鈕。
+
+| 方向 | 順序 |
+| --- | --- |
+| 改成自己存一份 | 伺服器網頁先擋：不是擁有者、還有別人（`GET /api/me/devices` 的 `ownCopy`）、手機（`lib/mediaQuery.ts` `isPhoneScreen`）、還有沒送出的（`letGo.heldHere`）、瀏覽器不答應保留資料。通過後到 `/own/?keep=1`：本機版開一份空的，打一次伺服器密碼（`lib/deviceMode.ts` `admitThisBrowser` 用伺服器網頁的登入確認）、抄筆記、等整個程式下載完，回到 `/`（`finishOnServerPage`，只在這個分頁的 sessionStorage 記一筆，網址叫不出這一步）。**最後一步由伺服器網頁做**（`lib/ownCopyServerPage.ts` → `chooseOwnCopy`）：蓋住畫面，先問其他開著伺服器網頁的分頁（`lib/ownCopyHandoff.ts`，同網址的 BroadcastChannel），它們同樣蓋住、存好、送出、回報還剩幾項（61.5 秒沒回報算有剩）；再看自己這一頁（`letGo.heldHere`，含關掉的分頁留下的離開房間紀錄與離頁暫存，邊送邊等最多 20 秒）。都是 0 才寫下選擇、各分頁轉到 `/own/`；不是就不寫，說明還剩幾項，送出後從設定再換一次（不用再打密碼）。沒收到通知的分頁（被凍結、在上一頁快取裡）回到前景時自己看選擇是否已寫下，是的話同樣蓋住、存、送，沒有剩才轉過去。之前的任何一步失敗或取消，打開的仍是伺服器網頁 |
+| 改回連著伺服器 | 「這台裝置」那一區的「改回連著伺服器…」開 §23 的 `StopKeepingCopy`，清完回 `/` |
+
+為什麼最後一步在伺服器網頁、還要問其他分頁：選擇寫下後 `sw.js` 把 `/` 一律送到 `/own/`，伺服器網頁分頁斷網打的字（開著、關掉或被凍結）留在伺服器網頁的儲存裡，自己存的那一份不認得它的格式，也沒有人會再打開 `/` 送出；「還留著什麼」只由伺服器網頁回答。沒有 BroadcastChannel 的瀏覽器問不到別的分頁，只看自己這一頁。
+
+`?keep=1` 是唯一不必先有選擇就能進 `/own/` 的網址（`sw.js` 的 `KEEP_PARAM` 同值）。`sw.js` 每次存檔後再看一次選擇，有選就丟掉伺服器網頁的快取，所以離開中的那一頁晚到的檔不會留下來。
+
+**前後端版本**：`/own/` 隨前端映像走，只部署前端時會比伺服器的後端新。做法是讓舊伺服器遇到新程式時說得出來：資料形狀不同時加入（`join_data_shape`）與交換（`bundle_data_shape`）都拒絕並說兩邊版本不同；形狀沒變的差異不影響交換。
+
+**還沒做**：
+- `/own/` 裡指向「伺服器的網頁」的連結（成員管理，`settings/spacesAndMembers/SpacesAndMembers.tsx`）在同一個網址會被轉回 `/own/`；別處給的、要在伺服器網頁開的 `/?…` 連結（邀請、配對、授權 AI 程式）也一樣。
 - 伺服器網頁的內容安全政策（目前只回報）也套到 `/own/`，改成擋之前要實測。
-- 只部署前端時，`/own/` 裡的後端程式和 migration 會比伺服器的後端新：有入口之前要決定怎麼處理。
-- `/own/` 清掉自己那一份時一個資料庫都不刪，試用階段寫過的筆記可能留在共用的資料庫裡：之後只刪試用帳號那一份。
+- 手機瀏覽器（提案第 2 節第 0 步）等實機量過。
+- 抄到一半放棄、而伺服器已確認這台時，伺服器的裝置清單會留一列，要在伺服器網頁移除。

@@ -14,7 +14,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { BASE, openSidebarSearch, phoneNotesHome, ready, sidebarSearch } from "./helpers";
+import { BASE, fillWhenReady, openSidebarSearch, phoneNotesHome, ready, sidebarSearch } from "./helpers";
 import { E2E_CLIENT_PROTOCOL } from "./hostContract";
 
 const SERVER_PROTOCOL_HEADER = "x-onden-server-protocol";
@@ -231,13 +231,14 @@ test.describe("a page older than the server", () => {
     // The deploy: from now on the server is newer, until the page reloads (then it is the page the server serves).
     let reloaded = false;
     page.on("request", (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) reloaded = true; });
-    // Text that lives only in a box's component (a search box: no draft, no queue). The box is opened before the deploy:
-    // once the page is old, the workspace check may cover it (its card then offers the reload, components/MembershipGate).
+    // Text that lives only in a search box (no draft, no queue). It is typed before the deploy: once the page is old the workspace check may cover
+    // the box at any moment (its card then offers the reload, components/MembershipGate), and typing into a covered box does nothing.
     const search = await openSidebarSearch(page);
-    await serverSpeaksNewerProtocol(context, () => reloaded);
-    // A note search asks the server, so typing is also what tells the page it is old.
     const typed = `shell-${Date.now()}`;
-    await search.fill(typed);
+    await fillWhenReady(search, typed);
+    await serverSpeaksNewerProtocol(context, () => reloaded);
+    // A note search asks the server, so one more letter tells the page it is old (unless another request has, and the card is already up).
+    await page.keyboard.press("x");
 
     // The notice's button, or the workspace check card's when that card is up: either is the person's own reload.
     const gateReload = page.locator(".membership-gate").getByRole("button", { name: /Reload page|重新載入頁面/ });
@@ -248,7 +249,7 @@ test.describe("a page older than the server", () => {
     expect(loads(), "the workspace does not reload by itself").toBe(0);
     // The card covers the workspace and hides it from assistive technology (BuilderWorkspace, aria-hidden), so the box is looked up as hidden too.
     const covered = page.getByRole("searchbox", { name: /^(Search notes…|搜尋筆記…)$/, includeHidden: true });
-    await expect(covered, "what was typed is still there").toHaveValue(typed);
+    await expect(covered, "what was typed is still there").toHaveValue(new RegExp(`^${typed}x?$`));
 
     await ((await gateReload.isVisible()) ? gateReload : noticeReload).click();
     await expect.poll(loads, { timeout: 30_000, message: "pressing the button reloads once" }).toBe(1);

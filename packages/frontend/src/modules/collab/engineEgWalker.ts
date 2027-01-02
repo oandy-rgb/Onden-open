@@ -1,4 +1,4 @@
-// Engine B of the editor's side (engine.ts has the interface): Eg-walker (experiment). Each change goes up as an edit that says which edits it was made
+// Engine B of the editor's side (engine.ts has the interface): Eg-walker. Each change goes up as an edit that says which edits it was made
 // on, the room forwards it, and every copy merges the same edits into the same text (@onden/markdown/replay, the same code the server runs).
 // Loaded only for a room that runs it.
 
@@ -58,6 +58,8 @@ const typingWindow = ({ start, stored }: { start: unknown; stored?: { text: stri
   new StoredWindow(start as ReplicaSnapshot, stored);
 
 export const collabEngineB: CollabClientEngine = {
+  staysThroughBreaks: true,
+  splits: true,
   typingWindow,
   leaveGraph(state) {
     const { made, heads } = followed(state);

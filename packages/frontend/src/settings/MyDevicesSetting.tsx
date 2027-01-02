@@ -16,6 +16,8 @@ import { deviceSentence, peerFailureText } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button, FieldError, Modal, Pressable, TextField } from "../components/ui";
 import { ServerPasswordField } from "./ServerPasswordField";
+import { DeviceStoreDialog } from "./DeviceStoreDialog";
+import { ownCopyOffered } from "../lib/deviceMode";
 import { DataRow } from "./DataRow";
 import "./JoinDevicesSetting.css";
 
@@ -44,6 +46,8 @@ function DeviceList({ inline }: { inline: boolean }) {
   // the server's page
   const [removing, setRemoving] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
+  const [storing, setStoring] = useState(false);
+  const [offered, setOffered] = useState(false);
   const onDevice = list?.page === "copy";
   const kindLabel = (kind: Computer["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
   const plain = (error: unknown) => peerFailureText(error, tr("Your server could not be reached. Try again."));
@@ -66,6 +70,7 @@ function DeviceList({ inline }: { inline: boolean }) {
       if (answer.addable) void loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
     }, (error: unknown) => { if (live) setProblem(plain(error)); });
     read();
+    void ownCopyOffered().then((yes) => { if (live) setOffered(yes); });
     const stop = onAppResume(read);
     return () => { live = false; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `plain` only words an error
@@ -130,11 +135,14 @@ function DeviceList({ inline }: { inline: boolean }) {
     } finally { setPassword(""); setBusy(false); }
   };
 
+  // 「這台裝置怎麼存筆記」: from the server's page where it serves the browser version. On the own copy the way back is 「改回連著伺服器…」 of
+  // the 這台裝置 section (settings/StopKeepingCopy.tsx): one button, not a second one here that opens the same.
+  const store = onDevice ? undefined : offered ? list?.ownCopy : undefined;
   const note = onDevice ? tr("Removing a device here asks for your password of your server.") : tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.");
-  const content = (
-    <>
-      <ul className="my-devices" aria-label={tr("My devices")}>
-        {list.rows.map((row) => {
+  const storeButton = (row: MyDeviceRow) => row.thisDevice && store && (
+    <Button type="button" variant="secondary" onClick={() => setStoring(true)}>{tr("How this device keeps notes…")}</Button>
+  );
+  const renderRow = (row: MyDeviceRow) => {
           const Icon = ICONS[row.icon];
           const device = row.joined;
           // no name: the server could not tell which browser it is, or this is a desktop app's own row on its copy
@@ -142,6 +150,7 @@ function DeviceList({ inline }: { inline: boolean }) {
           if (!device) return (
             <li key={row.key} className="my-devices-item">
               <span className="my-devices-row"><Icon size={16} aria-hidden="true" /><span>{label}{mark(row)}</span></span>
+              {row.thisDevice && store && <div className="my-devices-actions">{storeButton(row)}</div>}
             </li>
           );
           const open = selected === row.key;
@@ -164,11 +173,25 @@ function DeviceList({ inline }: { inline: boolean }) {
             <div className="my-devices-actions">
               {!onDevice && <Button type="button" variant="secondary" onClick={() => { setRenaming(device); setName(device.name); setProblem(null); }}>{tr("Rename")}</Button>}
               <Button type="button" variant="secondary" onClick={() => void remove(device)}>{tr("Remove this device…")}</Button>
+              {storeButton(row)}
             </div>
             </>}
           </li>
           );
-        })}
+        };
+  // under the server's row, in two groups by how each keeps the notes (a group with nothing in it is not named)
+  const groups = [
+    { title: null, rows: list.rows.filter((row) => row.role === "server") },
+    { title: tr("Keeps its own copy"), rows: list.rows.filter((row) => row.role === "joined") },
+    { title: tr("Connected to the server"), rows: list.rows.filter((row) => row.role === "connected") },
+  ];
+  const content = (
+    <>
+      <ul className="my-devices" aria-label={tr("My devices")}>
+        {groups.flatMap((group) => (group.rows.length === 0 ? [] : [
+          ...(group.title ? [<li key={group.title} className="my-devices-group">{group.title}</li>] : []),
+          ...group.rows.map(renderRow),
+        ]))}
       </ul>
       {inline && list.addable && <>
         <Pressable className="sm-add-device" aria-expanded={help} onClick={() => setHelp(!help)}><Plus size={16} />{tr("Add a device")}</Pressable>
@@ -183,6 +206,7 @@ function DeviceList({ inline }: { inline: boolean }) {
         </div>
       )}
       {problem && !renaming && !removing && <FieldError>{problem}</FieldError>}
+      {storing && store && <DeviceStoreDialog may={store} onClose={() => setStoring(false)} />}
       {removing && (
         <Modal label={tr("Remove this device?")} busy={busy} onClose={() => { setRemoving(null); setPassword(""); }}>
           <div className="join-devices ui-surface--modal">

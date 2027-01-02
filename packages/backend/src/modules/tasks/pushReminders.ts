@@ -25,7 +25,7 @@ import { liveNodeSql } from "../../spine/nodeSql.js";
 // minute, until the 12-hour catch-up window ends. 404/410 from the push service
 // mean the device is gone: its subscription is deleted.
 
-type TaskDueRow = { id: string; workspace_id: string; node_id: string | null; title: string; status: string; when_date: string | null; remind_at: string | null; time: string | null };
+type TaskDueRow = { id: string; workspace_id: string; node_id: string | null; title: string; status: string; when_date: string | null; remind_at: string | null; time: string | null; times: string | null };
 type SubRow = { id: string; workspace_id: string; endpoint: string; p256dh: string; auth: string; actor_id: string; actor_name: string; actor_type: ActorCtx["type"] };
 
 export type PushReminderResult = { due: number; sent: number; removed: number };
@@ -73,8 +73,9 @@ export async function drainPushReminders(opts: { at?: Date; send?: PushSender } 
        ${TASK_HOST_JOIN_SQL}
       WHERE ${liveNodeSql("t")} AND ${TASK_HOST_LIVE_WHERE}
         AND s.value IN ('todo', 'doing')
-        AND (ra.value IS NOT NULL OR (tm.value IS NOT NULL AND w.value IS NOT NULL))
-        AND COALESCE(left(ra.value, 10), w.value) BETWEEN $1 AND $2`,
+        AND (ts.value IS NOT NULL
+          OR ((ra.value IS NOT NULL OR (tm.value IS NOT NULL AND w.value IS NOT NULL))
+            AND COALESCE(left(ra.value, 10), w.value) BETWEEN $1 AND $2))`,
     [dayFrom, dayTo],
   );
   const due = candidates.rows.flatMap((task) => {

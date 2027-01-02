@@ -36,6 +36,7 @@ import { sessionActor } from "../helpers/agentSessionFixture.js";
 import { smallPdf } from "../helpers/smallPdf.js";
 import { zipEntries } from "../helpers/zipEntries.js";
 import { makeRng, type Rng } from "../helpers/distSim/rng.js";
+import { FOLLOWS } from "../helpers/engineTyping.js";
 import registry from "../../spine/writePathClasses.json" with { type: "json" };
 import { localDayId } from "../../localDay.js";
 import { addWhiteboardTab, setNodePosition } from "../../services/boardStore.js";
@@ -713,9 +714,9 @@ async function sweep(who: Who, targets: Note[], step: string, turn?: number, too
   // target: a note with a room that `who` may not read, so a door left open hands over something.
   const rooms = notes.filter((n) => /^p\d$/.test(n.key) && !n.trashed && !mayReadNote(who, n) && !targets.includes(n));
   for (const t of rooms.length ? [...aimed, await targetOf(rooms[0]!)] : aimed) {
-    const joined = await read(who, JOIN, { method: "POST", path: `/api/collab/notes/${t.noteId}/join`, body: {} }, step);
+    const joined = await read(who, JOIN, { method: "POST", path: `/api/collab/notes/${t.noteId}/join`, body: { engines: FOLLOWS } }, step);
     // 409 is what a spent join allowance answers too: then nothing was asked, and the check would be empty
-    if (joined.status === 409 && /room_full|collab_behind/.test(joined.bytes.toString("utf8"))) throw new Error(`${who}: joins are rate limited, so this check is empty`);
+    if (joined.status === 409 && /room_full|collab_behind|collab_engine/.test(joined.bytes.toString("utf8"))) throw new Error(`${who} is not let in (${joined.bytes.toString("utf8")}), so this check is empty`);
     const clientId = joined.status === 200 ? (JSON.parse(joined.bytes.toString("utf8")) as { client_id: string }).client_id : randomUUID();
     await read(who, STREAM, { method: "GET", path: `/api/collab/notes/${t.noteId}/stream?client_id=${clientId}&since=0` }, step);
     if (joined.status === 200) await request(who, { method: "POST", path: `/api/collab/notes/${t.noteId}/leave`, body: { client_id: clientId } });
@@ -766,7 +767,7 @@ async function openStreams(): Promise<void> {
     if (!eventStreams.some((s) => s.who === who && s.open)) eventStreams.push((await hold(who, "/api/events/stream"))!);
     for (const n of notes.filter((n) => /^p\d$/.test(n.key) && !n.trashed && mayReadNote(who, n))) {
       if (roomStreams.some((s) => s.who === who && s.note === n.id && s.open)) continue;
-      const joined = await request(who, { method: "POST", path: `/api/collab/notes/${n.id}/join`, body: {} });
+      const joined = await request(who, { method: "POST", path: `/api/collab/notes/${n.id}/join`, body: { engines: FOLLOWS } });
       if (joined.status !== 200) throw new Error(`${who} could not join the room of ${n.key}: ${joined.status}`);
       const { client_id: clientId } = JSON.parse(joined.bytes.toString("utf8")) as { client_id: string };
       const held = await hold(who, `/api/collab/notes/${n.id}/stream?client_id=${clientId}`, n.id);

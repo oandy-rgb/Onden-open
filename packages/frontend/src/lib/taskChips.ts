@@ -16,7 +16,10 @@ function dayText(date: string, today: string): string {
 
 /** "Today", "Oct 5", "Evening" or "Anytime": when the task is to be done. */
 export function whenText(task: TaskFacts, today: string = todayId()): string {
-  if (task.when && !task.someday) return task.evening && task.when.slice(0, 10) === today ? t("This evening") : dayText(task.when, today);
+  if (task.when && !task.someday) {
+    const day = task.evening && task.when.slice(0, 10) === today ? t("This evening") : dayText(task.when, today);
+    return [task.time ? `${day} ${task.time}` : day, ...(task.more ? [t("{n} more times", { n: task.more })] : [])].join(t(", "));
+  }
   return t("Anytime");
 }
 

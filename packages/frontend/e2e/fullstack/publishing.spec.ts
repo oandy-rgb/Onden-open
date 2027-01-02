@@ -110,10 +110,9 @@ test("a published page renders its markdown", { tag: "@critical" }, async ({ pag
   expect(html).toContain(`Heading ${stamp}`); // markdown heading → HTML
 });
 
-// 3.5 — A ```mermaid block in a published note stays readable code. Diagrams are
-//       drawn in the browser and the published pages ship no script but the
-//       search, so the fence is shown as code (not an empty box).
-test("a published note keeps a mermaid fence as readable code", async ({ page }) => {
+// 3.5 — A ```mermaid block published through the API (no layout made at publish time, docs/architecture/precompiled-diagrams.md):
+//       the served page holds its source as readable code, and the reader's browser puts the drawing in its place.
+test("a published mermaid block is readable code in the served page and a drawing once it is open", async ({ page }) => {
   const stamp = Date.now();
   const md = `# Diagram ${stamp}\n\n\`\`\`mermaid\ngraph TD; A${stamp}-->B${stamp};\n\`\`\`\n`;
   const node = await (await page.request.post("/api/nodes", { ...H, data: { space_id: await createPublishingSpace(page.request), title: `Diagram ${stamp}`, markdown: md } })).json();
@@ -125,7 +124,10 @@ test("a published note keeps a mermaid fence as readable code", async ({ page })
   expect(html).toContain(`graph TD; A${stamp}--&gt;B${stamp};`); // the source, escaped
   expect(html).not.toContain('class="md-mermaid"');
   await page.goto(`/site/${node.slug}`, { waitUntil: "load" });
-  await expect(page.locator("pre", { hasText: `A${stamp}-->B${stamp}` })).toBeVisible();
+  const drawing = page.locator(".md-mermaid svg");
+  await expect(drawing).toBeVisible();
+  for (const label of [`A${stamp}`, `B${stamp}`]) await expect(drawing.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator("pre", { hasText: `A${stamp}-->B${stamp}` })).toHaveCount(0); // replaced, not shown twice
 });
 
 // 4 — POST /api/publish succeeds on a stack with no GitHub configured.

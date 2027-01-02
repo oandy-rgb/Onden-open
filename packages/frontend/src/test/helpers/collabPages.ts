@@ -51,7 +51,11 @@ export const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", mar
 const offline = () => Object.assign(new TypeError("offline"), { collab: "offline" as const });
 
 /** Which merge engine the test's rooms run: each suite runs once per engine. */
-export const rooms: { kind: CollabEngineKind } = { kind: "ot" };
+/** `stays` false: an Eg-walker page ends its session over a broken connection, as a page whose network does not carry the room's stream does:
+ *  what it had then goes by the record. */
+export const rooms: { kind: CollabEngineKind; stays?: boolean } = { kind: "ot" };
+/** Whether a page cut off for a short while is still in its room. */
+export const stays = () => rooms.kind === "eg-walker" && rooms.stays !== false;
 
 /** The server: the note, its room, and the rooms that closed idle. */
 export class NoteServer {
@@ -431,6 +435,9 @@ export class Page {
     return saved;
   }
 
+  private leaveRoom: (() => void) | null = null;
+  private dropping: ReturnType<typeof setTimeout> | null = null;
+
   private transport(m: Page["m"]): import("../../modules/collab/session").CollabTransport {
     const gate = async <T>(work: () => Promise<T> | T): Promise<T> => {
       if (this.dead || m !== this.m) return new Promise<T>(() => {});
@@ -462,11 +469,13 @@ export class Page {
         return { version: r.version };
       }),
       cursor: async () => ({ placed: true }),
-      here: async () => {},
+      // as the server answers it (rooms.ts memberRoom): a room that closed, or no longer has this editor, says so
+      here: (_n, clientId) => gate(() => { if (room.isClosed || !room.memberOf(clientId)) throw Object.assign(new Error("closed"), { collab: "behind" }); }),
       leave: (_n, clientId) => { if (this.online && !this.dead) room.leave(clientId); },
       openStream: (_n, clientId, since, handlers) => {
         this.down = handlers.down;
-        // frames arrive only while the connection holds; a broken stream stays broken (the session ends itself)
+        this.leaveRoom = () => room.leave(clientId);
+        // frames arrive only while the connection holds; a broken stream stays broken until the session opens another
         const deliver = (frame: CollabFrame) => { this.run(() => { if (this.online && this.device?.linked !== false && !this.dead && this.frames === push) handlers.frame(frame); }); };
         // a device says "saved" only once it has the text; while it cannot take it, the frame waits (here: is dropped, a later one follows)
         const push = (frame: CollabFrame) => {
@@ -478,6 +487,8 @@ export class Page {
         room.attach(clientId, push);
         const missed = room.engine.since(since) ?? [];
         if (missed.length) push({ kind: "updates", from: since, updates: missed.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
+        // as the server does when a stream opens (rooms.ts attachStream)
+        if (room.storedVersion > 0) push({ kind: "saved", version: room.storedVersion });
         return () => { if (this.frames === push) this.frames = null; };
       },
       newBatchKey: () => m.uuid.randomUUID(),
@@ -514,6 +525,8 @@ export class Page {
     });
     this.session = session;
     if (await session.start() !== "joined" && this.session === session) this.session = null;
+    const inner = session as unknown as { engine?: object };
+    if (rooms.stays === false && inner.engine) inner.engine = { ...inner.engine, staysThroughBreaks: undefined };
   }
 
   /** Puts a line of its own before line `where`. */
@@ -559,10 +572,16 @@ export class Page {
   /** The person moves to another note, or closes the editor. */
   leave(): void { if (!this.frozen) running.run(this, () => this.session?.stop()); }
 
-  disconnect(): void { this.online = false; this.run(() => this.down?.()); this.frames = null; }
+  disconnect(): void {
+    this.online = false; this.run(() => this.down?.()); this.frames = null;
+    // as the server does with a member whose stream stays broken (rooms.ts reconnectGraceMs)
+    const leave = this.leaveRoom;
+    if (leave) this.dropping = setTimeout(leave, 20_000);
+  }
 
   async reconnect(): Promise<void> {
     this.online = true; this.cut = "none"; this.signedOut = false; this.sendDown = false;
+    if (this.dropping) clearTimeout(this.dropping);
     if (this.device) { this.device.linked = true; await this.device.exchange(); }
     this.sendTypingSoon();
     for (const save of this.queue.splice(0)) await this.server.patch(save.text, save.base);

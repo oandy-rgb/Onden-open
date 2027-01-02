@@ -3,6 +3,7 @@
 // queued at that instant, lib/localDb lays them on before anyone gets the answer, and the first paint of a download
 // does the same before the database has answered (data/bootPaint). Screens read the result and never overlay the queue.
 // The local-DB worker must not load this module (types only): the reminder rule would put it over its bundle budget.
+import type { TaskSpanEdit } from "@onden/markdown/task-spans";
 import { reminderAfterMove } from "@onden/markdown/contract";
 import type { NodeTask } from "./api";
 import { targetIds, type TargetedWrite } from "./pendingWriteTargets";
@@ -11,6 +12,11 @@ import { targetIds, type TargetedWrite } from "./pendingWriteTargets";
  *  (docs/architecture/tasks-module.md). `null` clears one; a cleared flag is
  *  off. `due_date` is the older name of `when_date`. */
 export type TaskFieldEdits = Partial<Pick<NodeTask, "title" | "status" | "due_date" | "when_date" | "deadline" | "recur" | "remind_at" | "time" | "until">> & {
+  /** Its several times: the list as this device had it and as it left it (@onden/markdown taskSpans). */
+  times?: TaskSpanEdit["times"];
+  /** For a task planned more than once: what this change makes of its row, worked out as it was written (taskWriter).
+   *  Local only, as `line_box`: the server makes its own. */
+  shown?: Partial<Pick<NodeTask, "when_date" | "due_date" | "time" | "until" | "times" | "remind_at">>;
   evening?: boolean | null;
   someday?: boolean | null;
   recur_mode?: NodeTask["recur_mode"] | null;
@@ -20,16 +26,24 @@ export type TaskFieldEdits = Partial<Pick<NodeTask, "title" | "status" | "due_da
 /** A patch as the task row holds it: the day under both its column names
  *  (the mirror keeps `due_date` beside `when_date`), "later" as someday,
  *  a cleared flag as off. What the server will answer for these changes. */
-export function taskRowChanges(changes: TaskFieldEdits, previous: Pick<NodeTask, "when_date" | "due_date" | "time" | "remind_at"> | undefined,
+export function taskRowChanges(changes: TaskFieldEdits, previous: Pick<NodeTask, "when_date" | "due_date" | "time" | "until" | "times" | "remind_at"> | undefined,
   dayStartHour: number): Partial<NodeTask> {
   // `line_box` in a queued body says where the tick was pressed (lib/embedTasks.ts); it is no field of the task.
-  const { when_date: when, status, evening, someday, recur_mode: mode, line_box: _, ...rest } = changes;
+  const { when_date: when, status, evening, someday, recur_mode: mode, line_box: _, times, shown, ...rest } = changes;
   const next: Partial<NodeTask> = { ...rest };
   if (mode !== undefined) next.recur_mode = mode === "after" ? "after" : "fixed";
   if (when !== undefined) { next.when_date = when; next.due_date = when; }
   if (status !== undefined) next.status = status === "later" ? "todo" : status;
   if (evening !== undefined) next.evening = evening === true;
   if (someday !== undefined || status === "later") next.someday = someday === true || status === "later";
+  // A task planned more than once is read from its list, so its day and time are only what the writer worked out.
+  if (times || previous?.times) {
+    delete next.time;
+    delete next.until;
+    delete next.when_date;
+    delete next.due_date;
+    return { ...next, ...shown };
+  }
   // A wall-clock reminder goes with its task's day and time (the server applies the same rule, @onden/markdown reminderAfterMove).
   if (previous && changes.remind_at === undefined && (when !== undefined || changes.time !== undefined)) {
     const before = { when: previous.when_date ?? previous.due_date ?? null, time: previous.time ?? null };

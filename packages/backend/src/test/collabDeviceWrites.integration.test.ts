@@ -9,7 +9,7 @@
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { ChangeSet } from "@codemirror/state";
+import type { ReplicaSnapshot } from "@onden/markdown/replay";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
@@ -65,14 +65,18 @@ const save = (p: Peer, id: string, markdown: string, baseMarkdown: string) =>
 
 /** The device's page in the server's room. It types at the end of the note; `synced` is the text it counts as saved. */
 async function pageInRoom(a: Peer, b: Peer, id: string) {
-  const joined = await onNode(a.node, () => collabRooms.join(a.owner, a.ws, id, () => {}, { admit: null }));
+  const joined = await onNode(a.node, () => collabRooms.join(a.owner, a.ws, id, () => {}, { admit: null, follows: ["eg-walker"] }));
+  expect(joined.engine).toBe("eg-walker");
+  // (alone in the room: each edit is made on the one before)
+  let made = 0, heads = (joined.history as ReplicaSnapshot).heads;
   let version = joined.version;
   const page = {
     text: joined.doc,
     synced: joined.doc,
     async type(words: string) {
-      const change = ChangeSet.of({ from: page.text.length, insert: words }, page.text.length);
-      const answer = await onNode(a.node, () => collabRooms.submit(a.owner, a.ws, id, joined.client_id, version, [{ changes: change.toJSON() }], undefined));
+      const edit = { id: `${joined.client_id}:${++made}`, parents: heads, ops: [[page.text.length, 0, words]] };
+      heads = [edit.id];
+      const answer = await onNode(a.node, () => collabRooms.submit(a.owner, a.ws, id, joined.client_id, version, [{ changes: edit }], undefined));
       version = answer.version;
       page.text += words;
     },

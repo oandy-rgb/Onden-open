@@ -19,7 +19,7 @@ import { tn, useT } from "../../../lib/i18n";
 import { noteLinks, noteNeighborhood } from "../../../lib/noteNeighborhood";
 import { displayTitle } from "../../../lib/noteLabel";
 import type { DayItem } from "@onden/markdown";
-import { itemTimeText } from "./dayItemText";
+import { blockKey, itemTimeText } from "./dayItemText";
 import { dayItemNoteId, useDayItemActions } from "./dayTaskWrites";
 import { finishedTaskItems } from "./finishedTasks";
 import TasksUnreadable from "../../../components/TasksUnreadable";
@@ -140,7 +140,7 @@ function HappenedSection({ captures, finished, made, onOpenNode }: { captures: r
       <h3 className="day-section-title phone-section-heading">{t("Happened this day")}</h3>
       <ul className="day-happened">
         {captures.map((c) => row(c.id, displayTitle(c.title), t("Quick note"), () => onOpenNode(c.id)))}
-        {finished.map((item) => row(`task-${item.ref!.id}`, t("Finished {title}", { title: displayTitle(item.title) }), itemTimeText(item), () => open(item)))}
+        {finished.map((item) => row(`task-${blockKey(item)}`, t("Finished {title}", { title: displayTitle(item.title) }), itemTimeText(item), () => open(item)))}
         {shown.map((n) => row(n.id, displayTitle(n.title), t(n.how === "created" ? "Created" : "Edited"), () => onOpenNode(n.id)))}
       </ul>
       {made.length > HAPPENED_SHOWN && (

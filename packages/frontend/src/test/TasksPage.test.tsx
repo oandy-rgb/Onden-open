@@ -255,6 +255,10 @@ describe("completing", () => {
 
 describe("settings sheet", () => {
   const open = (title: string) => fireEvent.click(screen.getByLabelText(`Edit ${title}`));
+  const more = (item: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: item }));
+  };
 
   it("says where the task lives and offers the right footer for each source", async () => {
     await setup();
@@ -262,22 +266,24 @@ describe("settings sheet", () => {
     // Where it was written is the way to its note: no second 「開啟筆記」 button.
     expect(screen.getByRole("button", { name: "From 週末計畫" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open note" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Write details" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Take out of note" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Write details" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Task title" }), { key: "Escape" });
   });
 
   it("a standalone task can open its own content", async () => {
     const { onSelectNode } = await setup();
     open("整理書桌");
-    expect(screen.getByText("A standalone task.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Write details" }));
+    more("Write details");
     expect(onSelectNode).toHaveBeenCalledWith("f");
   });
 
-  it("changing 何時做 writes the three fields; with a later day and no time it stays under 隨時, saying the day", async () => {
+  it("a day picked for a task with none writes the three fields; with a later day and no time it stays under 隨時, saying the day", async () => {
     await setup();
     open("整理書桌");
-    fireEvent.click(within(screen.getByRole("group", { name: "When" })).getByRole("button", { name: "Tomorrow" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Time" })).getByRole("button", { name: "Tomorrow" }));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", {
       when_date: "2026-10-25", evening: false, someday: false,
     }]));
@@ -288,7 +294,7 @@ describe("settings sheet", () => {
   it("someday moves a task to the 某天 group of 待辦", async () => {
     await setup();
     open("整理書桌");
-    fireEvent.click(screen.getAllByRole("button", { name: "Someday" })[0]!);
+    more("Shelve for now");
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { when_date: null, evening: false, someday: true }]));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Someday · 2" })).getByText("整理書桌", { selector: ".tk-title" })).toBeInTheDocument());
   });
@@ -311,13 +317,15 @@ describe("settings sheet", () => {
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { deadline: "2026-10-25" }]));
     await waitFor(() => expect(row("Deadline").getByText("Tomorrow")).toBeInTheDocument());
     expect(row("Deadline").queryByRole("button", { name: "Today" })).toBeNull(); // a ready-made choice closes its row
+    // The repeat rule sits with the times, under the day's hours.
+    fireEvent.click(within(screen.getByRole("region", { name: "Time" })).getByRole("button", { name: "Other" }));
+    await screen.findByRole("group", { name: "Repeat" });
     openRow("Repeat");
     fireEvent.click(row("Repeat").getByRole("button", { name: "Every week" }));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { recur: "1w" }]));
     // the counting-mode group only appears once a rule is set
     fireEvent.click(await screen.findByRole("button", { name: "From completion" }));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { recur_mode: "after" }]));
-    expect(screen.getByText(/watering plants/)).toBeInTheDocument();
     openRow("Reminder");
     fireEvent.click(row("Reminder").getByRole("button", { name: "That morning, 9:00" }));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { remind_at: "2026-10-25T09:00" }]));

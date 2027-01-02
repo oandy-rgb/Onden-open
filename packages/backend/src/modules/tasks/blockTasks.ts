@@ -19,11 +19,13 @@
 //   - ticking the box completes the task (a recurring one mints its next
 //     occurrence, as completing it in Tasks does); unticking reopens it;
 //   - the line's text is the task's title; a time at its start (`15:00–16:00`)
-//     is the task's time and end, not part of the title;
+//     is the task's time and end, not part of the title. On a task planned
+//     more than once it changes the next time and then comes off the line (@onden/markdown taskSpanEdit);
 //   - a line the save did not change writes nothing (its box, title and time
 //     stay the task's, whatever the copy in the text says);
 //   - removing `{task}` or the line trashes the task; putting it back
-//     restores it, due date and all (block nodes keep their data, 已決定 1);
+//     restores it, due date and all (block nodes keep their data, 已決定 1) — a line put back with no time at its start
+//     clears the task's time, unless it is planned more than once or repeats (the next one's line may never have had it);
 //   - two devices each made a task for one new line (two anchors at one
 //     paragraph; the text shows one row): the other row's task (its twin) is
 //     read as one with the kept task, each field the later write of the two
@@ -108,14 +110,42 @@ export async function syncBlockTasks(opts: {
     const boxChanged = fresh || line.was!.checked !== line.checked;
     const patch: TaskPatch = {};
     if (textChanged && task.title !== title) patch.title = title;
-    if (textChanged && task.time !== time) patch.time = time;
-    if (textChanged && task.until !== until) patch.until = until;
+    // Only a time this save changed at the start of the line changes the task's. A line can lack the time its task has (the
+    // next of a repeat that was planned more than once), so a line with no time says so only when this save took the time
+    // off it, or when it is put back without one and its task does not repeat: then the time had been on the line. A task
+    // planned more than once has no time on its line, and the time coming off it (as its list starts, or below) changes
+    // nothing either.
+    // A line put back is new: `was` is only the words of the last save, which may have changed while its tag was off.
+    const before = fresh ? null : parseLineTime(line.was!.title.trim());
+    const changed = !before || before.time !== time || before.until !== until;
+    const hadItsTime = before !== null || (link.deleted && !task.recur);
+    const typed = changed && (time !== null || (hadItsTime && !task.times));
+    // A list is told what was typed even when the stored fields already spell it: they can spell a time that has passed.
+    if (textChanged && typed && (task.times || task.time !== time)) patch.time = time;
+    if (textChanged && typed && (task.times || task.until !== until)) patch.until = until;
     if (boxChanged && line.checked && task.status !== "done" && task.status !== "cancelled") {
       if (!awaitsItsDay({ title: link.note_title, slug: link.note_slug }, task, today)) patch.status = "done";
       else await taskLineChanged({ workspaceId, taskId: link.task_id, actor, status: task.status }); // the tick is taken back out of the text
     }
     if (boxChanged && !line.checked && task.status === "done") patch.status = "todo";
-    if (Object.keys(patch).length) await updateTask(actor, link.task_id, patch, { fromLine: true });
+    const apply = async (change: TaskPatch) => {
+      if (Object.keys(change).length) await updateTask(actor, link.task_id, change, { fromLine: true });
+    };
+    const { status, ...written } = patch;
+    const stated = status ? { status } : {};
+    if (!task.times) {
+      await apply(written);
+      await apply(stated);
+    } else {
+      // A task planned more than once has no time on its line: one written there comes off, so the line never holds an
+      // old copy to be read again when it is put back. The status goes between: after the line is cleared, as finishing
+      // moves the line on; before the time, which is then the ticked occurrence's own and not what the next is made from.
+      const { time: start, until: end, ...words } = written;
+      await apply(words);
+      if (textChanged && typed && time !== null) await taskLineChanged({ workspaceId, taskId: link.task_id, actor, time: { time: null, until: null } });
+      await apply(stated);
+      await apply({ ...(start !== undefined ? { time: start } : {}), ...(end !== undefined ? { until: end } : {}) });
+    }
   }
   // A line that is no longer a task line (tag or line removed): its task
   // goes to the trash with its data, and comes back with the line. A paragraph standing alone as a

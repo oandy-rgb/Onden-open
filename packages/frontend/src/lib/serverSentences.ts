@@ -85,6 +85,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   focus_ends_before_it_starts: "A focus session can't end before it starts.",
   task_is_a_line: "This task is a line in its note: change its text there.",
   task_not_due_yet: "This repeat's day has not come yet. To finish it early, tick it on the Tasks page.",
+  task_times_full: "This task already has 50 times planned. Remove one of them, then add the new one.",
   already_placed: "This task is already in a note.",
   already_exists: "This already exists.",
   not_placed: "This task isn't in a note.",

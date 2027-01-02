@@ -131,6 +131,11 @@ function whenIdle(run: () => void): void {
   else run();
 }
 
+/** Fetch it now: keepProgram waits for the notes to be on screen first, and a page that shows none (browserApp/KeepingCopy.tsx) would wait for ever. */
+export function keepProgramNow(): void {
+  void fill();
+}
+
 /** Keep the program on this device, from now until the page closes. Returns how to stop. */
 export function keepProgram(): () => void {
   const container = serviceWorkerContainer();

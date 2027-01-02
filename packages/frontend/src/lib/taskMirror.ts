@@ -10,7 +10,7 @@ import { upsertSql } from "./mirrorSql";
 // `due_date` stays as the older name of `when_date`: both columns hold the
 // same day, so a device that updates in between never reads a stale one.
 
-const TEXT_COLUMNS = ["due_date", "recur", "updated_at", "when_date", "deadline", "recur_mode", "remind_at", "space_id", "time", "until", "done_at", "block_ref"];
+const TEXT_COLUMNS = ["due_date", "recur", "updated_at", "when_date", "deadline", "recur_mode", "remind_at", "space_id", "time", "until", "done_at", "block_ref", "times"];
 const FLAG_COLUMNS = ["evening", "someday", "has_body"];
 
 export function migrateTaskMirror(db: Database): void {
@@ -44,14 +44,14 @@ type SqlRunner = { run: (sql: string, params?: (string | number | null)[]) => un
 
 // Column order of the upsert: the row's fields as `values` lists them.
 const UPSERT_TASK = upsertSql("tasks", "id",
-  "node_id, title, status, due_date, when_date, evening, someday, deadline, recur, recur_mode, remind_at, space_id, has_body, updated_at, time, until, done_at, block_ref");
+  "node_id, title, status, due_date, when_date, evening, someday, deadline, recur, recur_mode, remind_at, space_id, has_body, updated_at, time, until, done_at, block_ref, times");
 
 export function upsertTaskInto(db: SqlRunner, task: NodeTask): void {
   // `when_date` is the day; an older row or writer may only carry `due_date`.
   const when = task.when_date !== undefined ? task.when_date : task.due_date;
   const values = [
     task.id, task.node_id, task.title, task.status, when, when, task.evening ? 1 : 0, task.someday ? 1 : 0, task.deadline, task.recur,
-    task.recur_mode, task.remind_at, task.space_id, task.has_body ? 1 : 0, task.updated_at, task.time, task.until, task.done_at, task.block_ref,
+    task.recur_mode, task.remind_at, task.space_id, task.has_body ? 1 : 0, task.updated_at, task.time, task.until, task.done_at, task.block_ref, task.times,
   ].map((value) => value ?? null);
   db.run(
     UPSERT_TASK,

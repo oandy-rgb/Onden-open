@@ -30,6 +30,7 @@
 // line moved between sections keeps meaning what its fields say.
 
 import { BLOCK_ID_CHARS, fenceScanner, TASK_ATTR, entryFor, entryValue, isParsableRecur, parseRecur, readFrontmatter, taskHome, writeFrontmatter, scanWikilinks, splitWikilink } from "@onden/markdown";
+import { shownTaskTimes, type SpanNow } from "@onden/markdown/task-spans";
 
 export type TaskListLang = "zh-TW" | "en";
 
@@ -159,10 +160,26 @@ export function taskLine(task: TaskListItem): string {
   return parts.join(" ");
 }
 
+/** A task planned more than once can carry one date in this file: its next one (the list itself is not written, and is
+ *  counted in what was left out). */
+function withNextSpan(task: TaskListItem, now: SpanNow): TaskListItem {
+  const { [TASK_ATTR.times]: times, ...fields } = task.fields;
+  if (!times) return task;
+  const shown = shownTaskTimes(
+    { when: whenOf(fields), time: fields[TASK_ATTR.time] ?? null, until: fields[TASK_ATTR.until] ?? null, times }, now);
+  for (const [key, value] of [[TASK_ATTR.when, shown.when], [TASK_ATTR.time, shown.time], [TASK_ATTR.until, shown.until]] as const) {
+    if (value) fields[key] = value;
+    else delete fields[key];
+  }
+  delete fields["_task_due"];
+  return { ...task, fields };
+}
+
 /** The whole list file: frontmatter, a short note on what it is, then the
  *  tasks under five headings (empty ones left out), each in `order`. */
-export function renderTaskList(tasks: readonly TaskListItem[], options: { lang: TaskListLang; today: string; exportedAt: string }): string {
-  const { lang, today, exportedAt } = options;
+export function renderTaskList(all: readonly TaskListItem[], options: { lang: TaskListLang; today: string; now?: SpanNow; exportedAt: string }): string {
+  const { lang, today, exportedAt, now = { day: today, clock: "00:00", dayStartHour: 0 } } = options;
+  const tasks = all.map((task) => withNextSpan(task, now));
   const bySection = new Map<Section, TaskListItem[]>();
   for (const task of tasks) {
     const section = sectionOf(task, today);

@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 // The server crashes before its room stored what one person typed, while another page has those lines on screen and types
 // around them (realtime-collab.md §9.2): the lines stand once in the note, whether their writer comes back or never does.
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
-import { eachTestStartsClean, keptVersions, NoteServer, once, Page, records, rooms, setTabs, times, told } from "./helpers/collabPages";
+import { eachTestStartsClean, keptVersions, NoteServer, once, Page, records, rooms, setTabs, stays, times, told } from "./helpers/collabPages";
 
 eachTestStartsClean();
 rooms.kind = "eg-walker";
+
+// Each case twice: a page cut off for a short while stays in its room; one that cannot be kept there ends its session and goes by its record.
+describe.each([["stays in the room", true], ["ends its session", false]])("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
+afterAll(() => { rooms.stays = true; });
 
 const LINES = ["‹one›", "‹two›", "‹three›"];
 
@@ -26,7 +31,7 @@ async function crashAndTypeAmong(bothThere = false) {
   ann.disconnect();
   await server.restart(false);
   await vi.advanceTimersByTimeAsync(3000);
-  expect(bo.inRoom).toBe(false);
+  expect(bo.inRoom).toBe(false); // (the restarted server says the room is closed)
   bo.type("‹above›", 0);
   bo.type("‹among›", 2);
   await vi.advanceTimersByTimeAsync(5000);
@@ -69,7 +74,7 @@ describe.each([["was there from the start", true], ["joined before it was stored
     expect(server.body).toBe("start\n");
     bo.disconnect();
     await vi.advanceTimersByTimeAsync(2500);
-    expect(bo.inRoom).toBe(false);
+    expect(bo.inRoom).toBe(stays());
     ann.type("‹a2›", 0);
     await vi.advanceTimersByTimeAsync(3000);
     return { server, ann, bo };
@@ -96,7 +101,7 @@ describe.each([["was there from the start", true], ["joined before it was stored
     expect(bo.status).toBe("saved");
     expect(keptVersions).toEqual([]);
     expect(told).toEqual([]);
-    expect(records()).toBe("");
+    if (!stays()) expect(records()).toBe("");
   });
 });
 
@@ -125,7 +130,8 @@ describe("a page that typed nothing since a room was lost", () => {
     expect(bo.text).toBe(server.body);
     expect(bo.status).toBe("saved");
     expect(keptVersions).toEqual([]);
-    expect(records()).toBe("");
+    // (a writer still in its room, cut off, keeps its own record until it hears the room is gone)
+    if (!stays()) expect(records()).toBe("");
   });
 
   it("and the line stands once when its writer comes back", async () => {
@@ -148,7 +154,7 @@ describe("a page that typed nothing since a room was lost", () => {
     expect(bo.status).toBe("saved");
     expect(keptVersions).toEqual([]);
     expect(told).toEqual([]);
-    expect(records()).toBe("");
+    if (!stays()) expect(records()).toBe("");
   });
 });
 
@@ -175,4 +181,5 @@ describe("a tab without the network opens the note while another tab keeps a thi
     expect(keptVersions).toEqual([]);
     expect(records()).toBe("");
   });
+});
 });

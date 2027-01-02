@@ -8,7 +8,7 @@
 // The tabs themselves are helpers/collabPages.ts; many tabs doing anything at random is helpers/collabTabsRandom.ts.
 //
 //   COLLAB_SEEDS=1,2,3 COLLAB_RUNS=200 npx vitest run src/test/collabLeave.test.ts
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
@@ -380,6 +380,9 @@ describe("a closed tab's record handed over while this browser's storage is full
 // Text from outside never reaches a draft under an IME composition: the editor still shows the old text, so the next key
 // would save that over what came in, as if the person had deleted it.
 describe("composing a word while what a left room kept is handed over", () => {
+  // (these are about a page that left its room: a page that stays through the cut composes in the room, session.test.ts)
+  beforeEach(() => { rooms.stays = false; });
+  afterEach(() => { rooms.stays = true; });
   /** Bo is cut off with a word the room never had, and Ann types meanwhile: Bo's page has something to hand back. */
   async function boLeftBehind() {
     const { server, pages: [ann, bo] } = await peopleOnNote("ann", "bo");

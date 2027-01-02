@@ -18,6 +18,8 @@ export const SESSION_KEYS = {
   /** The server build the person already reloaded for. */
   buildNotice: "onden.buildNotice",
   inviteToken: "onden.inviteToken",
+  /** This tab has its own copy ready and hands the last step to the server page (lib/deviceMode.ts `finishOnServerPage`). */
+  finishOwnCopy: "onden.finishOwnCopy",
   /** Words shared in the address (`?capture=1&text=`, lib/captureArrival.ts), until the capture box has them. */
   sharedArrival: "onden.sharedArrival",
   /** The request to add a device that a scanned QR code opened (`?pair=`, lib/pairLink.ts), until the owner answers it. */

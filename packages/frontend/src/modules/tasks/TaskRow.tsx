@@ -60,6 +60,7 @@ export default function TaskRow({ task, today, showWhen, disabled = false, onTog
             {late && <span className="tk-chip tk-chip--overdue">{late}</span>}
             {whenText && !late && <span className="tk-chip">{whenText}</span>}
             {task.time && <span className="tk-chip">{formatLineTime(task.time, task.until)}</span>}
+            {!!task.moreTimes && <span className="tk-chip">{t("{n} more times", { n: task.moreTimes })}</span>}
             {task.evening && <span className="tk-chip tk-chip--evening">{homeTab(task, today) === "upcoming" ? t("Evening") : t("Tonight")}</span>}
             {task.deadline && (
               <span className={classNames("tk-chip", soon ? "tk-chip--deadline-soon" : "tk-chip--deadline")}>

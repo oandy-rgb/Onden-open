@@ -33,12 +33,13 @@
 // Read-only — no mutations, no spine involvement.
 
 import { pool } from "../db.js";
-import { sqlDayStart } from "../localDay.js";
+import { spanNow, sqlDayStart } from "../localDay.js";
 import { keepVersionStatisticsCurrent, saveOnDaySql } from "./history/index.js";
 import { readableScopeSql } from "./readPolicy.js";
-import { TASK_COLUMNS_SQL, TASK_JOIN_SQL, taskBucketCaseSql, TASK_HOST_JOIN_SQL, TASK_HOST_LIVE_WHERE } from "./tasksStore.js";
+import { TASK_COLUMNS_SQL, TASK_JOIN_SQL, taskBucketCaseSql, TASK_HOST_JOIN_SQL, TASK_HOST_LIVE_WHERE, withSpanBucket, type TaskRow } from "./tasksStore.js";
 import type { ActorCtx } from "../types.js";
 import { mergeEditRuns, sortDayItems, type DayEdit, type DayItem, type DayLens } from "@onden/markdown";
+import { decodeTaskSpans } from "@onden/markdown/task-spans";
 import { NOT_A_NOTE_CHANGE_SQL } from "./nodeRowProjection.js";
 
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
@@ -158,24 +159,23 @@ export async function dayLens(actor: ActorCtx | null, workspaceId: string, date:
   // standalone task is judged by its own space. The day is the task's
   // `when_date` (the day to do it).
   const dueParams: unknown[] = [workspaceId, date, DUE_STATUSES];
-  const due = await pool.query<{
-    id: string; node_id: string | null; node_title: string; title: string;
-    status: string; due_date: string | null; recur: string | null; bucket: string; created_at: string;
-  }>(
+  const due = await pool.query<TaskRow & { node_title: string; bucket: string }>(
     `SELECT ${TASK_COLUMNS_SQL}, COALESCE(host.title, '') AS node_title,
             ${taskBucketCaseSql()} AS bucket
        ${TASK_JOIN_SQL}
        ${TASK_HOST_JOIN_SQL}
       WHERE t.workspace_id = $1 AND ${liveNodeSql("t")}
         AND ${TASK_HOST_LIVE_WHERE}
-        AND w.value = $2::text
+        AND (w.value = $2::text OR ts.value IS NOT NULL)
         AND s.value = ANY($3::text[])
         AND ${readableScopeSql(actor, "t", dueParams)}
       ORDER BY t.created_at ASC`,
     dueParams,
   );
 
-  const dueRows = due.rows;
+  // A task planned more than once is on each day it has a time, whatever day is stored on it.
+  const now = spanNow();
+  const dueRows = due.rows.filter((row) => !row.times || decodeTaskSpans(row.times)?.some((span) => span.date === date)).map((row) => withSpanBucket(row, now));
 
   const nowMs = Date.now();
   const edits: DayEdit[] = editEvents.rows.map((r) => ({ nodeId: r.id, title: r.title, at: new Date(r.at).toISOString(), actorId: r.actor_id }));

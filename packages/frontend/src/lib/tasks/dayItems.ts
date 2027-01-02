@@ -5,12 +5,14 @@
 // none (every row today) is simply untimed, and the day works the same.
 
 import { dayNoteDate, type DayItem } from "@onden/markdown";
+import { decodeTaskSpans, spanPassed, spansOn, type PlannedSpan } from "@onden/markdown/task-spans";
 import { clockInstant } from "../dayWindow";
 import { t } from "../i18n";
 import { nearDayLabel } from "../timeLabels";
 import { displayTitle } from "../noteLabel";
 import type { ContentNode, NodeTask, Tag } from "../api";
 import { fromNodeTask, type JournalTask } from "./journalBuckets";
+import { deviceSpanNow } from "../taskShown";
 
 /** The optional time of day a task may carry once the tasks module stores one. */
 export type TaskTimes = { time?: string | null; until?: string | null };
@@ -47,12 +49,45 @@ function taskItem(task: JournalTask, times: TaskTimes, hostTitle: string | undef
   };
 }
 
+/** The times of a task planned more than once that the calendar draws, as blocks on the day and as the dots under the
+ *  days: all of them; once done, those that were still ahead when it was ticked are gone and the ones behind stay. */
+export function drawnSpans(task: NodeTask, spans: readonly PlannedSpan[]): Array<PlannedSpan & { date: string }> {
+  const dated = spans.filter((span): span is PlannedSpan & { date: string } => !!span.date);
+  if (task.status !== "done") return dated;
+  const doneAt = task.done_at && !Number.isNaN(Date.parse(task.done_at)) ? deviceSpanNow(new Date(task.done_at)) : deviceSpanNow();
+  return dated.filter((span) => spansOn([span], span.date, doneAt).length > 0);
+}
+
+/** A task planned more than once: one block for each of its drawn times on the day. */
+function spanItems(task: NodeTask, spans: readonly PlannedSpan[], hostTitle: string | undefined, { date, today }: Pick<Context, "date" | "today">): DayItem[] {
+  if (task.status === "cancelled" || task.someday) return [];
+  const now = deviceSpanNow();
+  const finished = task.status === "done";
+  const host = hostNoteLabel(hostTitle, date, today);
+  return drawnSpans(task, spans).filter((span) => span.date === date).map((span) => {
+    const at = span.start ? clockInstant(date, span.start) : null;
+    const until = at && span.end ? clockInstant(date, span.end) : null;
+    return {
+      ...(at ? { at, ...(until && until > at ? { until } : {}) } : {}),
+      kind: "task" as const,
+      title: task.title,
+      ...(host ? { detail: host } : {}),
+      ref: { type: "task" as const, id: task.id, span: span.id },
+      done: finished,
+      past: finished || spanPassed(span, now),
+    };
+  });
+}
+
 /** Every task of `date`. */
 export function taskDayItems(context: Context): DayItem[] {
   const titleOf = new Map(context.nodes.map((n) => [n.id, n.title]));
   const items: DayItem[] = [];
   for (const task of context.tasks) {
-    const item = taskItem(fromNodeTask(task), task as NodeTask & TaskTimes, task.node_id ? titleOf.get(task.node_id) : undefined, context);
+    const hostTitle = task.node_id ? titleOf.get(task.node_id) : undefined;
+    const spans = decodeTaskSpans(task.times);
+    if (spans) { items.push(...spanItems(task, spans, hostTitle, context)); continue; }
+    const item = taskItem(fromNodeTask(task), task as NodeTask & TaskTimes, hostTitle, context);
     if (item) items.push(item);
   }
   return items;

@@ -54,6 +54,9 @@ export type NodeTask = {
   /** HH:MM it starts, and when it ends: written at the start of its line. */
   time?: string | null;
   until?: string | null;
+  /** Its list of times, once it has been planned a second time (@onden/markdown taskSpans reads it); the day and time
+   *  above spell one of them, and `remind_at` is relative to those. */
+  times?: string | null;
   /** When it was completed (ISO instant); null unless done. */
   done_at?: string | null;
   /** The `^id` of its line in `node_id`, when it is a line of that note. */

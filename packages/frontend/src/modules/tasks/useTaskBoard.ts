@@ -5,7 +5,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { nextOccurrenceDate } from "@onden/markdown";
-import { addToast, useAllNodes } from "../../lib/appStore";
+import { decodeTaskSpans } from "@onden/markdown/task-spans";
+import { addToast, getTask, useAllNodes } from "../../lib/appStore";
 import { nodeActions, writeErrors, writersFor, useWorkspaceTasksRead } from "../../lib/data";
 import type { TaskPatch } from "../../lib/data";
 import { useT } from "../../lib/i18n";
@@ -118,7 +119,9 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
     const applied: PlannedChange[] = [];
     for (const step of planned) {
       if (!(await write(step.id, step.changes))) break;
-      applied.push(step);
+      const { times } = step.undo;
+      // The list the change made, which the undo is read against.
+      applied.push(times ? { ...step, undo: { ...step.undo, times: { from: decodeTaskSpans(getTask(step.id)?.times) ?? times.from, to: times.to } } } : step);
     }
     return applied;
   }, [write]);
@@ -141,7 +144,7 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
   const parkSomeday = (task: TaskItem) => { void write(task.id, whenChanges({ kind: "someday" }, today)); };
 
   const actions: TaskActions = {
-    change: (task, changes) => { void write(task.id, changes); },
+    change: (task, changes) => write(task.id, changes),
     complete: (task) => { void complete(task); },
     openNote: (noteId, blockRef) => { if (blockRef) revealBlockInNote(noteId, blockRef); onSelectNode(noteId); },
     openBody: onSelectNode,

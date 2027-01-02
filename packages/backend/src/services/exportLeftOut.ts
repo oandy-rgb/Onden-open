@@ -5,6 +5,7 @@
 // exportFates.ts marks as listed (a drawing travels as pictures: exportInk.ts);
 // the full backup (services/backupArchive.ts) carries them.
 
+import { TASK_ATTR } from "@onden/markdown";
 import { pool } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import type { ArchiveSink } from "./archiveStream.js";
@@ -29,7 +30,7 @@ export const LEFT_OUT_FILE: Record<TaskListLang, string> = { "zh-TW": "未匯出
 export async function readLeftOut(
   actor: ActorCtx | null, workspaceId: string, attachments: number, notes: NotesLeftOut,
 ): Promise<LeftOut> {
-  const params: unknown[] = [workspaceId, keysListedAs("taskDates"), TWIN_OF_KEY];
+  const params: unknown[] = [workspaceId, keysListedAs("taskDates"), TWIN_OF_KEY, TASK_ATTR.times];
   const live = readableScopeSql(actor, "cn", params);
   const retained = spaceScopeSql(actor, "cn", params);
   const review = actor ? await reviewSeam()?.reviewedNotes(workspaceId, actor) ?? 0 : 0;
@@ -43,9 +44,11 @@ export async function readLeftOut(
                               AND (cn.tag_color IS NOT NULL
                                    OR (jsonb_typeof(cn.tag_schema->'fields') = 'array' AND jsonb_array_length(cn.tag_schema->'fields') > 0)
                                    OR COALESCE(cn.tag_schema->>'description', '') <> '')) AS tags,
-            -- Tasks written as lines of a note: the line keeps its box, not these fields.
+            -- Tasks written as lines of a note: the line keeps its box, not these fields. A task planned more than once: the
+            -- task list file carries one of its times.
             count(*) FILTER (WHERE cn.hidden AND ${liveNodeSql("cn")} AND ${live} AND ${isTaskSql("cn")}
-                              AND ${presentNoteIdSql("cn.parent_id")} IS NOT NULL
+                              AND (${presentNoteIdSql("cn.parent_id")} IS NOT NULL
+                                OR EXISTS (SELECT 1 FROM node_attributes m WHERE m.node_id = cn.id AND m.key = $4))
                               AND EXISTS (SELECT 1 FROM node_attributes d WHERE d.node_id = cn.id AND d.key = ANY($2::text[]))
                               AND NOT EXISTS (SELECT 1 FROM node_attributes t WHERE t.node_id = cn.id AND t.key = $3)) AS dated
        FROM content_nodes cn WHERE cn.workspace_id = $1`,
@@ -60,7 +63,7 @@ const WORDS: Record<TaskListLang, { title: string; hint: string } & Record<keyof
     title: "這份匯出沒有包含下列內容：",
     trashed: (n) => `垃圾桶裡的筆記：${n} 篇`,
     canvases: (n) => `白板上的卡片位置與連線：${n} 張白板`,
-    taskDates: (n) => `筆記內任務的日期、時間、提醒與重複：${n} 個任務`,
+    taskDates: (n) => `筆記內任務的日期、時間、提醒與重複（以及排了好幾段時間的任務）：${n} 個任務`,
     highlights: (n) => `PDF 上的文字或區塊劃線：${n} 篇`,
     marks: (n) => `釘選與顏色：${n} 篇`,
     schedule: (n) => `每週上課時段：${n} 篇`,
@@ -73,7 +76,7 @@ const WORDS: Record<TaskListLang, { title: string; hint: string } & Record<keyof
     title: "This export does not include:",
     trashed: (n) => `Notes in the trash: ${n}`,
     canvases: (n) => `Card positions and connections on whiteboards: ${n} whiteboard${n === 1 ? "" : "s"}`,
-    taskDates: (n) => `Dates, times, reminders and repeats of tasks written in notes: ${n} task${n === 1 ? "" : "s"}`,
+    taskDates: (n) => `Dates, times, reminders and repeats of tasks written in notes (and of tasks planned more than once): ${n} task${n === 1 ? "" : "s"}`,
     highlights: (n) => `Text and area highlights on PDFs: ${n} note${n === 1 ? "" : "s"}`,
     marks: (n) => `Pins and note colours: ${n} note${n === 1 ? "" : "s"}`,
     schedule: (n) => `Weekly class times: ${n} note${n === 1 ? "" : "s"}`,

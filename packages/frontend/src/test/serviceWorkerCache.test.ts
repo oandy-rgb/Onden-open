@@ -614,3 +614,44 @@ describe("service worker: which program an address opens", () => {
     await expect(open("/own/")).rejects.toThrow("Failed to fetch");
   });
 });
+
+describe("service worker and the device's own copy", () => {
+  // The page being left may still be saving files when "/" is sent to the other program: nothing of it may be written back.
+  it("a file that arrives after the choice is made is not kept for the server page", async () => {
+    await request("/", { mode: "navigate" });
+    let release!: (res: Response) => void;
+    (globalThis as unknown as { swFetch: { mockImplementationOnce: (fn: () => Promise<Response>) => void } }).swFetch
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const saving = request("/_astro/Late.abc123.js");
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await caches.api.open("onden-own-copy");
+    await request("/", { mode: "navigate" });
+    release(new Response("late", { status: 200 }));
+    await saving;
+    expect([...(caches.stores.get("onden-v5")?.keys() ?? [])]).toEqual([]);
+  });
+
+  it("…nor one whose save was already under way when the choice was made", async () => {
+    await request("/", { mode: "navigate" });
+    const open = caches.api.open;
+    let chosen = false;
+    // the choice and the redirect's delete happen between the worker opening its cache and putting into it
+    caches.api.open = async (name: string) => {
+      const cache = await open(name);
+      if (name !== "onden-v5" || chosen) return cache;
+      return { ...cache, put: async (r: string | Req, res: Response) => {
+        chosen = true;
+        await open("onden-own-copy");
+        await caches.api.delete("onden-v5");
+        await (await open(name)).put(r, res);
+      } };
+    };
+    await request("/_astro/Late.abc123.js");
+    expect([...(caches.stores.get("onden-v5")?.keys() ?? [])]).toEqual([]);
+  });
+
+  it("the page that sets the own copy up is not sent back to the server page", async () => {
+    expect(await request("/own/?keep=1", { mode: "navigate" })).not.toMatchObject({ status: 302 });
+    expect((await request("/own/", { mode: "navigate" }))!.status).toBe(302);
+  });
+});

@@ -12,9 +12,9 @@ export function peerCollabEnabled(): boolean {
   return collabEnabled() && config.is("ONDEN_PEER_COLLAB", "1");
 }
 
-/** Which merge engine the rooms use: A (@codemirror/collab, the default) or B (Eg-walker, experiment), with ONDEN_COLLAB_ENGINE=eg-walker. */
+/** Which merge engine the rooms use: B (Eg-walker, the default) or A (@codemirror/collab), with ONDEN_COLLAB_ENGINE=ot. */
 export type CollabEngineKind = "ot" | "eg-walker";
 
 export function collabEngineKind(): CollabEngineKind {
-  return config.is("ONDEN_COLLAB_ENGINE", "eg-walker") ? "eg-walker" : "ot";
+  return config.is("ONDEN_COLLAB_ENGINE", "ot") ? "ot" : "eg-walker";
 }

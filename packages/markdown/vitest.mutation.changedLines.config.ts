@@ -25,6 +25,7 @@ export default defineConfig({
       "src/blocks.test.ts",
       "src/blocksFormula.test.ts",
       "src/blockTagSlot.test.ts",
+      "src/functionRewrite.test.ts",
       "src/movableBlocks.test.ts",
       "src/splitTaggedParagraph.test.ts",
       "src/test/orphanBlockIds.test.ts",

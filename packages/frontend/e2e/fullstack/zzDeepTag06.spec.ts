@@ -156,6 +156,8 @@ test("TAG-06: inheritance, overrides, rollup, sources, revoked access", async ({
   const phoneTagsTab = pp.getByRole("tab", { name: /^(Tags|標籤)$/ });
   if (await phoneTagsTab.isVisible().catch(() => false)) await phoneTagsTab.click();
   await expect(pp.locator(".attr-panel-inherited")).toBeVisible();
+  // the panel slides in from the right: measured once it has arrived
+  await pp.locator(".ui-drawer").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const phoneGeo = await pp.evaluate(() => ({
     doc: document.documentElement.scrollWidth,
     inherited: (document.querySelector(".attr-panel-inherited") as HTMLElement | null)?.innerText ?? null,

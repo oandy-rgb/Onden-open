@@ -133,7 +133,7 @@ export type DayTidy = {
   /** Which pass (a conversion_batch of the events): the one row of the day for it. */
   batch: string;
   at: string;
-  kind: "marks_moved_out" | "marks_written_back";
+  kind: "marks_moved_out" | "marks_written_back" | "functions_rewritten";
   notes: Array<{ id: string; title: string; space_id: string | null }>;
 };
 

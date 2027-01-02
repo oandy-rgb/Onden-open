@@ -17,7 +17,7 @@
 // pair (see useAppData.ts). Components NEVER write state directly; they call
 // actions exported here or mutations from lib/data/.
 
-import { connectionForRead } from "./browserNetwork";
+import { backendReachable, connectionForRead } from "./browserNetwork";
 import { setWorkspaceDayStartSource, setWorkspaceTimeZoneSource } from "./localDate";
 import { workspaceZoneOf } from "./workspaceTime";
 import { useCallback, useRef, useSyncExternalStore } from "react";
@@ -254,11 +254,14 @@ export function setAccessRevoked(accessRevoked: AccessRefusal | null): void {
   setAppState({ accessRevoked });
 }
 
-/** Step D fail-closed display gate — see AppState.membershipGated. The one door for the flag: an environment
- *  without other members (the local edition, lib/hostCapabilities.ts) never raises it, whatever path asks — there
- *  is nobody whose access could have changed, and a check that cannot finish there must not lock the person out. */
+/** Step D fail-closed display gate — see AppState.membershipGated. The one door for the flag: a caller says the
+ *  workspace should lock and this decides whether it can. Never in an environment without other members (the local
+ *  edition, lib/hostCapabilities.ts): nobody's access could have changed there. Never while the server cannot be
+ *  asked (backendReachable): no check can finish to lift it, and the local copy must stay usable; the next sync
+ *  after the connection returns checks again. Asked at the moment of locking, so an answer, a retry or a re-run
+ *  that arrives after the browser went offline locks nothing. */
 export function setMembershipGated(membershipGated: boolean): void {
-  setAppState({ membershipGated: membershipGated && hostCan("membershipCheck") });
+  setAppState({ membershipGated: membershipGated && hostCan("membershipCheck") && backendReachable() });
 }
 export function setActiveCanvas(updater: Updater<Canvas | null>): void {
   setAppState((s) => ({ activeCanvas: resolve(updater, s.activeCanvas) }));

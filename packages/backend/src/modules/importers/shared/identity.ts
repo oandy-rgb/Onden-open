@@ -14,7 +14,7 @@ import { isPersonAuthored } from "../../../spine/attributeSource.js";
 import type { ActorCtx } from "../../../types.js";
 import type { ImportSource } from "@onden/contract";
 import { liveNodeSql } from "../../../spine/nodeSql.js";
-import { followLinkRewrites } from "../../../services/blockLinkRewrite.js";
+import { followSystemRewrites } from "../../../services/blockPass.js";
 
 export type ImportedNode = {
   id: string; title: string; markdown: string; slug: string;
@@ -83,7 +83,7 @@ export async function stampImportedNote(workspaceId: string, nodeId: string, sou
   await q(`DELETE FROM node_attributes WHERE node_id=$1 AND key='_import_retyped'`, [nodeId]);
 }
 
-/** The note still equals what the import recorded, apart from `[[…#^id]]` links about to be turned into part links: the
+/** The note still equals what the import recorded, apart from what a system pass is about to write anew: the
  *  baseline moves to the note as it is after. Only for a note `isAsImported` answered yes to before that rewrite, in the
  *  same transaction. */
 async function moveImportBaseline(workspaceId: string, nodeId: string) {
@@ -99,9 +99,9 @@ export async function isAsImported(workspaceId: string, nodeId: string): Promise
   const baseline = (await storedAttribute(nodeId, "_import_baseline"))?.value;
   return !!baseline && (await importedStateHashes(workspaceId, nodeId)).accepted.includes(baseline);
 }
-// Whoever turns a note's old links into part links (a batch, the last pass, the background pass), a note as imported
-// stays as imported.
-followLinkRewrites(async (workspaceId, nodeId) =>
+// Whoever writes a note's old forms anew (old part links, `{task}`: a batch, the last pass, the background pass), a
+// note as imported stays as imported.
+followSystemRewrites(async (workspaceId, nodeId) =>
   (await isAsImported(workspaceId, nodeId)) ? () => moveImportBaseline(workspaceId, nodeId) : null);
 
 /** Whether the batch that wrote the note left its part links for the last pass to count (`false`: it counted them). */

@@ -714,9 +714,11 @@ const MERGED_SAVES: Record<string, { value: string; base: string } | undefined> 
  *  page saw (writeQueue: a send, a drain). Only ever compared with a base for that same path. */
 const acceptedValues = new Map<string, string>();
 
-/** Told the note of every save the server takes, however it was sent (the draft editor: draftActions), once the cards it carried are gone. */
-const takenListeners = new Set<(nodeId: string) => void>();
-export function onNoteSaveTaken(listener: (nodeId: string) => void): void { takenListeners.add(listener); }
+/** Told the note of every save the server takes, however it was sent (the draft editor: draftActions), once the cards it carried are
+ *  gone. `row`: the answer, where it is the note's row. */
+type TakenListener = (nodeId: string, row: { id?: unknown; markdown?: unknown; updated_at?: string; deduped?: boolean } | null) => void;
+const takenListeners = new Set<TakenListener>();
+export function onNoteSaveTaken(listener: TakenListener): void { takenListeners.add(listener); }
 
 /** The local copy takes the text of a note save the server took, for the fields it sent: the answer's value where the
  *  answer is the note's row (it holds another writer's lines the server merged in), else what was sent. Not for a replay (`deduped`: the key was
@@ -756,7 +758,8 @@ export async function settleAcceptedSave(request: SentSave, answer: unknown): Pr
   // Cards go by what was sent, not by the answer (cardFate.ts).
   if (savedNote !== null) {
     await settleNoteCards(request, answer);
-    for (const listener of takenListeners) listener(savedNote);
+    const row = answer as Parameters<TakenListener>[1];
+    for (const listener of takenListeners) listener(savedNote, row?.id === savedNote ? row : null);
   }
   // Attributes only: a note's answer is the whole note, whose text a later save may not be made from as it is.
   const value = request.method === "PUT" ? (answer as { value?: unknown } | null)?.value : undefined;

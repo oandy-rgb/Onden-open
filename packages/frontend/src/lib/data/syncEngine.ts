@@ -737,11 +737,9 @@ async function applyAndShow(delta: SyncDelta, request: { asked?: Asked; since?: 
 async function maybeReconcileMembership(serverEpoch: number | undefined, tasksToRead: string[] | undefined, atRevision: number): Promise<string | undefined> {
   if (serverEpoch === undefined) return;
   // Offline: skip the reconcile entirely. A cold-start reconcile can still be
-  // in-flight when the network drops (its /api/sync POST already succeeded);
-  // raising the gate here and then failing the membership fetch would strand it
-  // up ("Updating permissions…") and block offline capture. There's nothing to
-  // reconcile against offline — membership re-checks on reconnect (handleOnline
-  // → sync). Pairs with handleOffline lowering any gate already raised. Keyed on
+  // in-flight when the network drops (its /api/sync POST already succeeded), and
+  // there's nothing to reconcile against offline — membership re-checks on
+  // reconnect (handleOnline → sync). Keyed on
   // backendReachable (the real browser network state; a backend in this browser
   // is always reachable) so it tracks the actual offline transition, not the
   // app's slower `online` flag.
@@ -794,8 +792,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   for (let attempt = 0; ; attempt++) try {
     result = await reconcileMembership({
     startEpoch: serverEpoch, reread,
-    // (an answer can arrive after the browser went offline: the gate is down for offline work, and the check runs again on reconnect)
-    onSetDiffers: () => { setDiffersSeen = true; if (backendReachable()) setMembershipGated(true); },
+    onSetDiffers: () => { setDiffersSeen = true; setMembershipGated(true); },
     // Pages of MEMBERSHIP_PAGE_LIMIT ids (an older server caps them lower),
     // only for the digest's unequal buckets when it names them.
     fetchPage: (cursor, expected, prefixes) =>
@@ -856,14 +853,12 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   } catch (error) {
     // Late (or another identity, which the next pass rebuilds for): asked again a few times, then the check fails.
     if (error instanceof RefusedAnswer && attempt < ASK_AGAIN_AT_MOST) continue;
-    // The browser went offline mid-check: wentOffline() lowered the gate for offline work and the failure is the
-    // network's, not a membership change; raising it again would strand it up (the start-of-check guard above is not enough).
     // A server that could not be reached, with nothing known to be unverified (the epoch is the one this device confirmed,
     // the digest has not shown a difference, no replay refusal waits for its check), gives the page its last confirmed copy:
     // the check was only the session's first one, and boot and reconnect already let that copy stand when the server is down.
     // A check that was told something changed (a newer epoch, a differing set, a refused write) stays behind the gate.
     const nothingUnverified = isServerUnreachable(error) && serverEpoch === localEpoch && !setDiffersSeen && !hasUncheckedReplayRefusal();
-    if (backendReachable()) setMembershipGated(!nothingUnverified);
+    setMembershipGated(!nothingUnverified);
     throw error;
   }
   // FAIL-CLOSED: if the epoch kept moving and reconciliation never converged,
@@ -875,7 +870,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   // Throwing → sync() returns ok=false → the reconnect/cold-start gate stays
   // offline and retries; never "stale-but-trusted online".
   if (result.status === "restart-exhausted") {
-    if (backendReachable()) setMembershipGated(true);
+    setMembershipGated(true);
     throw new Error("membership reconciliation exhausted (snapshot churn) — staying gated");
   }
   reconciledRejectionRevision = rejectionRevision;
@@ -1527,6 +1522,8 @@ export async function reconnect(): Promise<boolean> {
   await flushPendingWrites();
   // The drain was answered "removed from the workspace" (lib/accessRevoked.ts): the notice has replaced the app; do not flip online or sync.
   if (getAppState().accessRevoked) return false;
+  // The browser went offline while that was read or sent: wentOffline() has shown it, and the next 'online' event connects.
+  if (!backendReachable()) return false;
   // With the fail-closed display gate already raised, setOnline(true) FIRST:
   // the online-flip rule in connectivity.ts keys off the false→true flip
   // to run a full read-policy-filtered refresh(), and sync() (next) runs the
@@ -1559,7 +1556,7 @@ export async function reconnect(): Promise<boolean> {
 function stayedOffline(res: SyncResult): false {
   const reason = res.heldForUpdate && !res.unreachable && backendReachable() ? "update" : undefined;
   if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline(reason);
-  else { setMembershipGated(backendReachable()); setOnline(false, reason); }
+  else { setMembershipGated(true); setOnline(false, reason); }
   return false;
 }
 

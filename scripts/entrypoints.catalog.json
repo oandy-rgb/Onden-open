@@ -5325,8 +5325,8 @@
             "referencedBlobs",
             "mediaStillNamed",
             "orphanMediaReport",
-            "BLOB_REFERENCED_SQL",
-            "INK_MANIFEST_REFERENCED_SQL"
+            "BLOB_UNREFERENCED_SQL",
+            "INK_MANIFEST_UNREFERENCED_SQL"
           ]
         }
       ],

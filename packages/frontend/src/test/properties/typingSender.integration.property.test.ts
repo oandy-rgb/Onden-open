@@ -739,16 +739,17 @@ describe.runIf(enabled)("sending recorded typing", () => {
 
 // ── through the editor's draft (draftActions.ts, draftTyping.ts) ────────────
 
-type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions") & typeof import("../../lib/data/draftRewrite"); rooms: typeof import("../../lib/data/draftRoomHold") };
+type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions") & typeof import("../../lib/data/draftRewrite"); rooms: typeof import("../../lib/data/draftRoomHold"); writers: typeof import("../../lib/data/domainWriters") };
 
 async function editorPage(options?: { offline: boolean }): Promise<EditorPage> {
   const page = await openPage(options);
   const drafts = { ...await import("../../lib/data/draftActions"), ...await import("../../lib/data/draftRewrite") };
   const rooms = await import("../../lib/data/draftRoomHold");
+  const writers = await import("../../lib/data/domainWriters");
   const { onPageHide } = await import("../../lib/pageHide");
   // (the editor's own save on leaving, useOverviewMode: registered once an editor opens, so after the listeners the modules set as they load)
   tabContext.run(page.tab, () => onPageHide(() => { void drafts.flushPendingSave({ keepalive: true }); }));
-  return { ...page, drafts, rooms };
+  return { ...page, drafts, rooms, writers };
 }
 const nodeOn = async (_page: EditorPage, note: string) => ({ ...JSON.parse((await direct("GET", `/api/nodes/${note}`)).text), id: note });
 /** The page opens the note's editor, on the note as the server has it (or as this page last read it: `markdown`). */
@@ -1149,6 +1150,358 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
       expect(count(await bodyOf(note), "w-quick")).toBe(1);
     });
   });
+
+  // (the editor counts "\r\n" as one line break; what is recorded has to be on the server's own bytes, or it is refused)
+  it.each(KINDS.flatMap(([kind, device]) => [["at once", false], ["after a key has got going", true]].map(([when, moment]) => [`${when as string}, ${kind}`, device, moment as boolean] as const)))(
+    "keeps what was typed into a note with Windows line breaks when the page leaves before the record is open: %s", async (_kind, device, moment) => {
+      start();
+      const note = await makeNote("a1;\r\na2;\r\na3;");
+      await asKind(device, async () => {
+        let page = await editorPage();
+        const row = await nodeOn(page, note);
+        tabContext.run(page.tab, () => {
+          page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes, row] }));
+          page.drafts.resetDraftForNode(row);
+        });
+        if (moment) await new Promise<void>((resolve) => setImmediate(resolve));
+        press(page, note, "w-quick");
+        page.tab.fire("pagehide");
+        kill(page);
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        expect(await recovery(page)).toEqual([]);
+        const body = await bodyOf(note);
+        expect(count(body, "w-quick"), body).toBe(1);
+        // (with no record started yet the words go by an ordinary save, which writes the editor's line breaks, as any does)
+        expect(body.replaceAll("\r\n", "\n")).toContain("a1;\na2;\na3;");
+        if (moment) expect(body).toContain("a1;\r\na2;\r\na3;");
+      });
+    });
+
+  it.each(KINDS)("keeps both when an earlier page's words wait and the next leaves before its record is open, on Windows line breaks: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("a1;\r\na2;");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      await show(page, note);
+      tabContext.run(page.tab, () => page.tab.goOffline());
+      press(page, note, "w-old");
+      await rest(page, "net");
+      kill(page);
+      page = await editorPage({ offline: true });
+      const row = { ...await nodeOn(page, note) };
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), row] }));
+        page.drafts.resetDraftForNode(row);
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      press(page, note, "w-quick");
+      page.tab.fire("pagehide");
+      kill(page);
+      page = await editorPage();
+      await flush(page);
+      await rest(page);
+      expect(await recovery(page)).toEqual([]);
+      const body = await bodyOf(note);
+      expect([count(body, "w-old"), count(body, "w-quick")], body).toEqual([1, 1]);
+    });
+  });
+
+  // (the last editor's record has not even started: its words go by the draft's own save, which carries the earlier editors' too)
+  it.each(KINDS.flatMap(([kind, device]) => [1, 2, 3].map((times) => [`${times} times, ${kind}`, device, times] as const)))(
+    "holds every word once when the note is left and opened again and the page goes at the same moment as the key: %s", async (_kind, device, times) => {
+      start();
+      const note = await makeNote("start");
+      const other = await makeNote("other");
+      await asKind(device, async () => {
+        let page = await editorPage();
+        await show(page, note);
+        await rest(page);
+        press(page, note, "w0;");
+        for (let i = 1; i <= times; i++) {
+          for (const to of [other, note]) {
+            const row = { ...await nodeOn(page, to), ...(to === note ? { markdown: rowOn(page, note) } : {}) };
+            tabContext.run(page.tab, () => page.drafts.resetDraftForNode(row));
+          }
+          press(page, note, `w${i};`);
+          if (i < times) await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        page.tab.fire("pagehide");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        kill(page, false);
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        const body = await bodyOf(note);
+        expect(await recovery(page)).toEqual([]);
+        expect(Array.from({ length: times + 1 }, (_, i) => count(body, `w${i};`)), body).toEqual(Array(times + 1).fill(1));
+      });
+    });
+
+  // (the record never opens; the later editor is built on another text than the one the earlier words were typed on)
+  it.each(KINDS.flatMap(([kind, device]) => [["another device's text", false], ["a room that ends unstored", true]].map(([then, room]) => [`${then as string}, ${kind}`, device, room as boolean] as const)))(
+    "keeps the words typed before a record that never opens, when the note comes back and then takes %s", async (_kind, device, room) => {
+      start();
+      const note = await makeNote("start");
+      const other = await makeNote("other");
+      await asKind(device, async () => {
+        let page = await editorPage();
+        await show(page, other);
+        const rows = [await nodeOn(page, note), await nodeOn(page, other)];
+        await direct("PATCH", `/api/nodes/${note}`, { markdown: "w-theirs\n\nstart", base_markdown: "start" });
+        const theirs = await nodeOn(page, note);
+        records.failing = 1000;
+        tabContext.run(page.tab, () => {
+          const { setData } = page.tab.mods.appStore;
+          setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), rows[0]] }));
+          page.drafts.resetDraftForNode(rows[0]);
+          page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-early" });
+          page.drafts.resetDraftForNode(rows[1]);
+          page.drafts.resetDraftForNode(rows[0]);
+          if (room) {
+            const hold = page.rooms.holdNoteForRoom(note)!;
+            page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-early\n\nw-room" });
+            hold.release({ stored: false, base: "start" });
+          } else {
+            setData((state) => ({ ...state, nodes: state.nodes.map((n) => (n.id === note ? theirs : n)) }));
+            page.drafts.applyRemoteNode(theirs);
+          }
+        });
+        await rest(page);
+        for (let i = 0; i < 3; i++) await flush(page);
+        await rest(page);
+        const body = await bodyOf(note);
+        const cards = JSON.stringify(await unsentCards(page));
+        for (const word of room ? ["w-theirs", "w-early", "w-room"] : ["w-theirs", "w-early"]) {
+          expect(count(body, word) + (cards.includes(word) ? 1 : 0), `${word}: ${body} ${cards}`).toBe(1);
+        }
+        records.failing = 0;
+        kill(page);
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        expect(count(await bodyOf(note), "w-early"), await bodyOf(note)).toBeLessThanOrEqual(1);
+      });
+    });
+
+  // (the record never opens, the draft's own save has the first words, and the page goes before that save is answered)
+  it.each(KINDS.flatMap(([kind, device]) => [["line breaks", "\n"], ["Windows line breaks", "\r\n"]].map(([name, eol]) => [`${name}, ${kind}`, device, eol!] as const)))(
+    "keeps what is typed after the draft takes over from a record that fails to open, when the page then leaves, on %s", async (_kind, device, eol) => {
+      start();
+      const note = await makeNote(["a1;", "start", "a3;"].join(eol + eol));
+      await asKind(device, async () => {
+        let page = await editorPage();
+        const row = await nodeOn(page, note);
+        records.failing = 50;
+        const type = (from: string, to: string) => tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: page.drafts.readOverviewDraft(note)!.markdown.replaceAll("\r\n", "\n").replace(from, to) }));
+        tabContext.run(page.tab, () => {
+          page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), row] }));
+          page.drafts.resetDraftForNode(row);
+        });
+        type("start", "start w1;");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        type("start", "w2; start");
+        page.tab.fire("pagehide");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        kill(page);
+        records.failing = 0;
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        const body = await bodyOf(note);
+        expect([count(body, "w1;"), count(body, "w2;")], body).toEqual([1, 1]);
+      });
+    });
+
+  // (recovery has the refused words: nothing of them is kept for a next page, which would send the older text again)
+  it.each(KINDS)("leaves nothing for the next page once the draft's save of what it took over is refused: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    await asKind(device, async () => {
+      const page = await editorPage();
+      await show(page, note);
+      await rest(page);
+      const other = await makeNote("other");
+      await show(page, other);
+      await rest(page);
+      expect((await direct("DELETE", `/api/nodes/${note}`)).status).toBe(200);
+      records.failing = 50;
+      tabContext.run(page.tab, () => {
+        const row = page.tab.mods.appStore.getNode(note)!;
+        page.drafts.resetDraftForNode(row);
+        page.drafts.typeIntoDraft(note, { markdown: "start w1;" });
+      });
+      await rest(page);
+      await flush(page);
+      await rest(page);
+      expect(JSON.stringify(await unsentCards(page))).toContain("w1;");
+      tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: "start w1; w2;" }));
+      expect(await unsent(page)).toEqual([]);
+    });
+  });
+
+  it.each(KINDS)("does not bring back words deleted again after the draft took over, when the page then leaves: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      const row = await nodeOn(page, note);
+      records.failing = 50;
+      const type = (markdown: string) => tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown }));
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), row] }));
+        page.drafts.resetDraftForNode(row);
+      });
+      type("start w1;");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      type("start");
+      page.tab.fire("pagehide");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      kill(page);
+      records.failing = 0;
+      page = await editorPage();
+      await flush(page);
+      await rest(page);
+      expect(await bodyOf(note)).toBe("start");
+    });
+  });
+
+  it.each(KINDS.flatMap(([kind, device]) => ([["the note's writer", "writer"], ["a part moved into a child note", "child"]] as const).map(([by, how]) => [`${by}, ${kind}`, device, how] as const)))(
+    "keeps a rewrite when the note is left, opened again and typed in as the page goes: %s", async (_name, device, how) => {
+      start();
+      await asKind(device, async () => {
+        const note = await makeNote("start\n\np1;");
+        const other = await makeNote("other");
+        let page = await editorPage();
+        await show(page, note);
+        const row = await nodeOn(page, note);
+        const rewrite = (await drive(inPage(page, () => page.drafts.beginBodyRewrite(row))))!;
+        const from = rewrite.body.indexOf("p1;");
+        let to = rewrite.body.replace("p1;", "z1;");
+        if (how === "writer") await drive(inPage(page, () => page.writers.noteWriter.patch(note, { markdown: to }, { baseMarkdown: rewrite.body })));
+        else {
+          const moved = await drive(inPage(page, () => page.writers.blockChildWriter.moveSelectionToChild(note, { from, to: from + 3, text: "p1;" })));
+          if (moved?.kind !== "done") throw new Error(`not moved: ${moved?.kind}`);
+          to = moved.noteMarkdown;
+        }
+        await run(page, async () => { rewrite.adopt(to); });
+        // (away and straight back, on the rows this page holds)
+        for (const id of [other, note]) {
+          const opened = { ...await nodeOn(page, id), ...(id === note ? { markdown: rowOn(page, note) } : {}) };
+          tabContext.run(page.tab, () => page.drafts.resetDraftForNode(opened));
+        }
+        press(page, note, "w1;");
+        page.tab.fire("pagehide");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        kill(page, false);
+        page = await editorPage();
+        await show(page, note);
+        await rest(page);
+        await flush(page);
+        await rest(page);
+        expect(await bodyOf(note)).toBe(`${to}\n\nw1;`);
+      });
+    });
+
+  // (left before they were sent, so the note's row read them with the editor's line breaks: the next editor takes the row as the server's)
+  it.each(KINDS.flatMap(([kind, device]) => [["line breaks", "\n"], ["Windows line breaks", "\r\n"]].flatMap(([name, eol]) => ([["online", false, false], ["offline", true, false], ["offline, another device first", true, true]] as const).map(([net, offline, others]) => [`${name as string}, ${net}, ${kind}`, device, eol as string, offline, others] as const))))(
+    "keeps what is typed on coming back to a note whose words were sent after it was left, when the page then leaves at once, on %s", async (_kind, device, eol, offline, others) => {
+      start();
+      const note = await makeNote(["a1;", "start"].join(eol + eol));
+      const other = await makeNote("other");
+      await asKind(device, async () => {
+        let page = await editorPage();
+        await show(page, note);
+        await rest(page);
+        if (offline) tabContext.run(page.tab, () => page.tab.goOffline());
+        press(page, note, "w1;");
+        await show(page, other);
+        if (offline) {
+          await rest(page, "net");
+          const base = await bodyOf(note);
+          if (others) expect((await direct("PATCH", `/api/nodes/${note}`, { markdown: base.replace("a1;", "a1; far;"), base_markdown: base })).status).toBe(200);
+          tabContext.run(page.tab, () => page.tab.goOnline());
+        }
+        await rest(page);
+        await flush(page);
+        expect(count(await bodyOf(note), "w1;")).toBe(1);
+        if (offline) tabContext.run(page.tab, () => page.tab.goOffline());
+        // (the note as this page has it, not as the server does)
+        tabContext.run(page.tab, () => page.drafts.resetDraftForNode(page.tab.mods.appStore.getNode(note)!));
+        // (a key comes a moment after the editor, its record is not open yet)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        press(page, note, "w3;");
+        page.tab.fire("pagehide");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        kill(page);
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        expect(await recovery(page)).toEqual([]);
+        const body = await bodyOf(note);
+        expect([count(body, "w1;"), count(body, "w3;")], body).toEqual([1, 1]);
+        if (others) expect(count(body, "far;")).toBe(1);
+        else if (eol === "\r\n") expect(body).toContain("a1;\r\n\r\nstart");
+      });
+    });
+
+  // (typed in three pages with a rewrite queued between: each page's row showed only some of it, a text the server never had)
+  it.each(KINDS.flatMap(([kind, device]) => [["line breaks", "\n"], ["Windows line breaks", "\r\n"]].map(([name, eol]) => [`${name}, ${kind}`, device, eol!] as const)))(
+    "shows the server's text on the row once everything typed and rewritten offline is sent, and builds on it: %s", async (_kind, device, eol) => {
+      start();
+      const note = await makeNote(["start", "p1;", "p2;"].join(eol + eol));
+      const other = await makeNote("other");
+      await asKind(device, async () => {
+        const reload = async () => {
+          page.tab.fire("pagehide");
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          kill(page);
+          page = await editorPage({ offline: true });
+          await show(page, note);
+        };
+        let page = await editorPage();
+        await show(page, note);
+        await rest(page);
+        tabContext.run(page.tab, () => page.tab.goOffline());
+        press(page, note, "w1;");
+        await show(page, other);
+        await rest(page, "net");
+        await reload();
+        const row = await nodeOn(page, note);
+        const rewrite = (await drive(inPage(page, () => page.drafts.beginBodyRewrite(row)), "net"))!;
+        const to = rewrite.body.replace("p1;", "z1;");
+        await drive(inPage(page, () => page.writers.noteWriter.patch(note, { markdown: to }, { baseMarkdown: rewrite.body })), "net");
+        await run(page, async () => { rewrite.adopt(to); });
+        press(page, note, "w2;");
+        await rest(page, "net");
+        await reload();
+        press(page, note, "w3;");
+        await show(page, other);
+        await rest(page, "net");
+        tabContext.run(page.tab, () => page.tab.goOnline());
+        await rest(page);
+        await flush(page);
+        await flush(page);
+        const first = await bodyOf(note);
+        expect(["w1;", "w2;", "w3;", "z1;", "p1;"].map((word) => count(first, word)), first).toEqual([1, 1, 1, 1, 0]);
+        expect(rowOn(page, note)).toBe(first);
+        // (the next sync has not come)
+        tabContext.run(page.tab, () => page.tab.goOffline());
+        tabContext.run(page.tab, () => page.drafts.resetDraftForNode(page.tab.mods.appStore.getNode(note)!));
+        press(page, note, "w4;");
+        press(page, note, "w5;");
+        await rest(page, "net");
+        tabContext.run(page.tab, () => page.tab.goOnline());
+        await rest(page);
+        await flush(page);
+        await flush(page);
+        expect(await recovery(page)).toEqual([]);
+        const body = await bodyOf(note);
+        expect(["w1;", "w2;", "w3;", "w4;", "w5;", "z1;", "p1;"].map((word) => count(body, word)), body).toEqual([1, 1, 1, 1, 1, 1, 0]);
+        expect(onScreen(page, note).replaceAll("\r\n", "\n")).toBe(body.replaceAll("\r\n", "\n"));
+      });
+    });
 
   it.each(KINDS)("sends the body on a manual save without waiting for a pause: %s", async (_kind, device) => {
     start();
@@ -1595,7 +1948,9 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
       start();
       await forgetKeys();
       await asKind(device, async () => {
-        const note = await makeNote(`start\n\n${paragraphs.join("\n\n")}`);
+        // (some notes have Windows line breaks: the editor counts each as one)
+        const eol = below(3) === 0 ? "\r\n" : "\n";
+        const note = await makeNote(["start", ...paragraphs].join(eol + eol));
         const other = await makeNote("other");
         let page = await editorPage();
         await show(page, note);
@@ -1638,7 +1993,8 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             trace.push(shown ? "leave" : "back");
             if (composing) compose(false);
             const to = shown ? other : note;
-            const row = { ...await nodeOn(page, to), ...(shown ? {} : { markdown: rowOn(page, note) || await bodyOf(note) }) };
+            // (the note as this page has it, its time too: an older row is not called as new as the server's)
+            const row = (!shown && tabContext.run(page.tab, () => page.tab.mods.appStore.getNode(note))) || await nodeOn(page, to);
             tabContext.run(page.tab, () => {
               page.tab.mods.appStore.setData((data) => ({ ...data, nodes: [...data.nodes.filter((n) => n.id !== to), row] }));
               page.drafts.resetDraftForNode(row);
@@ -1667,6 +2023,21 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
           } else if (act === 9 && !room) {
             trace.push("reload");
             composing = false;
+            // (a key can come at the same moment the page goes)
+            if (shown && below(2)) {
+              // (also right after leaving and coming straight back, with no record open yet)
+              if (!composing && !room && below(2)) {
+                for (const to of [other, note]) {
+                  const row = (to === note && tabContext.run(page.tab, () => page.tab.mods.appStore.getNode(note))) || await nodeOn(page, to);
+                  tabContext.run(page.tab, () => page.drafts.resetDraftForNode(row));
+                }
+              }
+              const word = `w${round}x${++words};`;
+              trace.push(`type ${word} as it goes`);
+              press(page, note, word);
+              typed.push(word);
+              tally.typed++;
+            }
             // (a reload, not a crash: the page is told it is going)
             page.tab.fire("pagehide");
             // (a browser runs what the listeners started before it goes on)
@@ -1691,7 +2062,8 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             if (!rewrite || !rewrite.body.includes(paragraphs[rewritten]!)) continue;
             trace.push(`rewrite ${paragraphs[rewritten]}`);
             const to = rewrite.body.replace(paragraphs[rewritten]!, `z${++rewritten};`);
-            await drive(inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${note}`, body: JSON.stringify({ markdown: to, base_markdown: rewrite.body }), online: !offline, idemKey: randomUUID() })), net());
+            // (by a writer of the app: the new body goes on the note's row too, which is what leaving and coming back opens)
+            await drive(inPage(page, () => page.writers.noteWriter.patch(note, { markdown: to }, { baseMarkdown: rewrite.body })), net());
             await run(page, async () => { rewrite.adopt(to); });
             tally.rewrites++;
           } else if (act === 15 && shown) {
@@ -1752,7 +2124,7 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             page.tab.mods.appStore.setData((data) => ({ ...data, nodes: data.nodes.map((n) => (n.id === note ? row : n)) }));
             page.drafts.applyRemoteNode(row);
           });
-          expect(onScreen(page, note), why).toBe(body);
+          expect(onScreen(page, note).replaceAll("\r\n", "\n"), why).toBe(body.replaceAll("\r\n", "\n"));
         }
       });
       w.uninstall();

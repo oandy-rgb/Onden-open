@@ -42,7 +42,7 @@ import { swallowDuplicateListMarker } from "./editorListInput";
 import { tabInTable } from "./editorTables";
 import { imeEnterGuard } from "./editorComposing";
 import { trailingGroups } from "@onden/markdown/block-id";
-import { blockTaskWords, editorBlocks, endsWithTaskTag } from "./editorBlocks";
+import { blockCardsOff, blockTaskWords, editorBlocks, endsWithTaskTag } from "./editorBlocks";
 import { editorRendered } from "./editorRendered";
 import { editorEmbeds, type EmbedContext } from "./editorEmbeds";
 import { codeHighlightOnDemand } from "./editorCodeHighlightOnDemand";
@@ -68,6 +68,8 @@ type NoteEditorCoreOptions = {
   readOnly?: boolean;
   /** The workspace's names for the tasks tag (`{task}`), so a task line shows as a task. Changed later with setNoteEditorTaskWords. */
   taskWords?: readonly string[];
+  /** The review module is off: `{{review}}` reads as written. Changed later with setNoteEditorCardsOff. */
+  cardsOff?: boolean;
   /** Asked first on every Enter and Shift+Enter (not during an IME composition): true when the host took the key — an
    *  open suggestion list applies its item — and the core's Enter rules must not run. */
   enterFirst?: (view: EditorView) => boolean;
@@ -87,6 +89,7 @@ type NoteEditorCoreOptions = {
 
 const readOnlySlot = new Compartment();
 const taskWordsSlot = new Compartment();
+const cardsOffSlot = new Compartment();
 const historySlot = new Compartment();
 const NO_TASK_WORDS: readonly string[] = [];
 
@@ -100,6 +103,11 @@ export function setNoteEditorReadOnly(view: EditorView, on: boolean): void {
 /** The workspace's names for the tasks tag changed. */
 export function setNoteEditorTaskWords(view: EditorView, words: readonly string[]): void {
   view.dispatch({ effects: taskWordsSlot.reconfigure(blockTaskWords.of(words)) });
+}
+
+/** The review module was turned on or off. */
+export function setNoteEditorCardsOff(view: EditorView, off: boolean): void {
+  view.dispatch({ effects: cardsOffSlot.reconfigure(blockCardsOff.of(off)) });
 }
 
 /** Start the undo history afresh (another text was loaded into the same view): undo can never bring the previous
@@ -250,6 +258,7 @@ export function noteEditorCore(options: NoteEditorCoreOptions): Extension {
     editorKeyboard(),
     editorBlocks,
     taskWordsSlot.of(blockTaskWords.of(options.taskWords ?? NO_TASK_WORDS)),
+    cardsOffSlot.of(blockCardsOff.of(options.cardsOff ?? false)),
     editorRendered(editorEmbeds(options.embeds), options.embeds),
     codeHighlightOnDemand,
     editorFrontmatter,

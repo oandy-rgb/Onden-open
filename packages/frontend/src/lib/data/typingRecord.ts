@@ -37,7 +37,7 @@ import { getPrefJson, PREFS, removePref, setPrefJson } from "../prefs";
 import { randomUUID } from "../uuid";
 import { canHoldTabLock, heldLockNames, holdLockUntilReleased, onTabLocksEnded, tabLocksEnded, withTabLock } from "../webLock";
 import { typedBehind, type Behind } from "./typedBehind";
-import { RECORDS_TYPING } from "./typingDue";
+import { lines, RECORDS_TYPING } from "./typingDue";
 
 type Slot = ReplicaSnapshot & {
   noteId: string;
@@ -58,6 +58,12 @@ type Slot = ReplicaSnapshot & {
   room?: { epoch: string; version: number };
   /** Its words, or those it was built on, were typed into a shared note's room: the person is told where they are kept instead. */
   shared?: true;
+  /** The edits of others in it are saved with it, and marked as theirs (spine/typingMarks.ts). */
+  carry?: boolean;
+  /** How many edits its writer had made when it left its room: those the record does not hold are in `base`, and the next is numbered on. */
+  numbered?: number;
+  /** It left its room with nothing of this person's own unstored: until they type, what it brings is others' words only. */
+  theirs?: boolean;
 };
 /** Words that will not go into the note by themselves: `text` as it was on screen, typed on `base`. */
 type LostTyping = { writer: string; base: string; text: string };
@@ -82,7 +88,7 @@ export type TypingSend = {
   writer: string;
   markdown: string;
   shared?: true | undefined;
-  typing: { writer: string; record: ReplicaSnapshot & { born: Record<string, string> }; after: string[]; room?: { epoch: string; version: number } };
+  typing: { writer: string; record: ReplicaSnapshot & { born: Record<string, string> }; after: string[]; room?: { epoch: string; version: number }; carry?: boolean };
 };
 
 const LOCK = "onden-typing-page:";
@@ -91,16 +97,20 @@ const tailOf = (writer: string) => keyedPref(PREFS.typingTail, writer);
 let forgotten = false;
 /** How many editors this page has opened a record for (`Tail.early`). */
 let opened = 0;
-const putTail = (writer: string, tail: Tail) => { if (!forgotten) setPrefJson(tailOf(writer), tail); };
+const putTail = (writer: string, tail: Tail): boolean => !forgotten && setPrefJson(tailOf(writer), tail);
 const textOf = (value: string) => Text.of(value.split("\n"));
 /** The number of the last edit `writer` itself has in the record (0: none). */
 const made = (slot: { writer: string; edits: readonly LiveEdit[] }): number => {
   const own = slot.edits.filter((e) => e.id.startsWith(`${slot.writer}:`)).at(-1);
   return own ? Number(own.id.slice(slot.writer.length + 1)) : 0;
 };
-/** Whether a record is still to be delivered: it has typing of its own, or a later one was built on it (the server takes that one
+/** Nothing in it is this person's to lose: refused, it is dropped without a card. */
+const wordless = (slot: Slot): boolean => !!slot.theirs && made(slot) <= (slot.numbered ?? 0);
+/** Whether it brings the note something by itself: typing of its own, or others' words a lost room may never have stored. */
+const brings = (slot: Slot): boolean => made(slot) > 0 || (!!slot.theirs && slot.screen !== slot.base);
+/** Whether a record is still to be delivered: it brings something, or a later one was built on it (the server takes that one
  *  only once it has marked this writer, with nothing of its own too). */
-const needed = (slot: Slot, all: readonly Slot[]): boolean => made(slot) > 0 || all.some((o) => made(o) > 0 && o.after.includes(slot.writer));
+const needed = (slot: Slot, all: readonly Slot[]): boolean => brings(slot) || all.some((o) => made(o) > 0 && o.after.includes(slot.writer));
 /** What the next edit is made on. One line of edits: the last one. A record out of a room may hold edits made beside each other. */
 const headsOf = (slot: Slot): string[] => {
   const heads = new Set(slot.heads);
@@ -209,19 +219,19 @@ async function goneRecords(noteId: string): Promise<{ slots: Slot[]; isGone: (of
 function newestLeft(slots: readonly Slot[], isGone: (of: { page: string }) => boolean, drawing?: string): Slot | undefined {
   const left = slots.filter((s) => isGone(s) && made(s) > 0);
   const ends = left.filter((s) => !left.some((o) => o.after.includes(s.writer))).sort((a, b) => b.at - a.at);
-  return ends.find((s) => s.screen.replaceAll("\r\n", "\n") === drawing) ?? ends[0];
+  return ends.find((s) => lines(s.screen) === drawing) ?? ends[0];
 }
 /** `slot`, with nothing typed in it yet, as one built on `last`. */
 const builtOn = (slot: Slot, last: Slot): Slot =>
-  ({ ...slot, base: last.base, heads: last.heads, edits: last.edits, born: { ...last.born, ...slot.born }, after: [...last.after, last.writer], screen: last.screen, ...(last.shared ? { shared: true } : {}) });
+  ({ ...slot, base: last.base, heads: last.heads, edits: last.edits, born: { ...last.born, ...slot.born }, after: [...last.after, last.writer], screen: last.screen, ...(last.shared ? { shared: true } : {}), ...(last.carry ? { carry: true } : {}) });
 
 /** The record of an editor whose page left before it was open, as opening it would have made it: on what earlier editors left
  *  unsent, which the text it was typed on may already have shown. On its own the server would refuse it: that text was never there.
  *  Null where nothing of it is left to add. */
 function openedLate(early: Slot, slots: readonly Slot[], isGone: (of: { page: string }) => boolean): Slot | null {
-  const last = newestLeft(slots, isGone, early.base);
+  const last = newestLeft(slots, isGone, lines(early.base));
   if (!last) return early;
-  const { edit } = typedBehind(null, early.base, early.screen, last.screen.replaceAll("\r\n", "\n"));
+  const { edit } = typedBehind(null, lines(early.base), lines(early.screen), lines(last.screen));
   if (edit.empty) return null;
   const on = textOf(last.screen);
   const changes = onKeptText(edit, last.screen);
@@ -258,7 +268,7 @@ function takeInTails(noteId: string, resume?: { writer: string; page: string }):
         const next = tail.next ?? randomUUID();
         putTail(writer, { ...tail, next });
         const edit = liveEditOf(next, 1, headsOf(slot), ChangeSet.of(changedSpan(slot.screen, screen), slot.screen.length), textOf(slot.screen));
-        await record({ ...slot, writer: next, page: "", edits: [...slot.edits, edit], born: { ...slot.born, [next]: slot.born[writer]! }, after: [...slot.after, writer], screen, rev: 0, at: Date.now() });
+        await record({ ...slot, writer: next, numbered: 0, page: "", edits: [...slot.edits, edit], born: { ...slot.born, [next]: slot.born[writer]! }, after: [...slot.after, writer], screen, rev: 0, at: Date.now() });
       }
       removePref(tailOf(writer));
     }
@@ -317,7 +327,7 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
   /** The record with what is not settled yet as its last edit: what goes to the device. No page sends it before it settles (one
    *  that takes it up from the device does so once this page is gone, and then it grows no more). */
   const whole = (): Slot => {
-    const edit = pending && liveEditOf(slot.writer, made(slot) + 1, headsOf(slot), pending, textOf(slot.screen));
+    const edit = pending && liveEditOf(slot.writer, Math.max(made(slot), slot.numbered ?? 0) + 1, headsOf(slot), pending, textOf(slot.screen));
     return edit?.ops.length ? { ...slot, edits: [...slot.edits, edit], screen: doc.toString() } : slot;
   };
   let onDisk: Slot | null = null;
@@ -434,7 +444,7 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
     /** The text the editor shows. */
     get text(): string { return doc.toString(); },
     /** Whether any of it is still to be taken by the server (its own edits, or the words of an earlier page it was made on). */
-    get unsent(): boolean { return !!pending || made(slot) > 0 || (slot.after.length > 0 && slot.screen !== slot.base && !earlierGone); },
+    get unsent(): boolean { return !!pending || brings(slot) || (slot.after.length > 0 && slot.screen !== slot.base && !earlierGone); },
     /** `unsent` as the device has it now: another page may have delivered the earlier page's words this one was built on. */
     async unsentNow(): Promise<boolean> {
       await this.written();
@@ -459,7 +469,7 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
     /** The editor's text went from `before` to `after` (both as it counts line breaks). Where the record holds something else
      *  by now (the server's merge, words an earlier page left), the change is moved onto that, so nothing of it is lost. */
     typed(before: string, after: string): void {
-      const truth = doc.toString().replaceAll("\r\n", "\n");
+      const truth = lines(doc.toString());
       if (truth === before) { behind = null; this.record(ChangeSet.of(changedSpan(before, after), before.length)); return; }
       const moved = typedBehind(behind, before, after, truth);
       this.record(moved.edit);
@@ -477,9 +487,9 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
       lookForEarlier(onDevice);
       const next = all.filter((s) => !s.after.some((w) => all.some((o) => o.writer === w))).sort((a, b) => a.at - b.at)[0];
       if (!next) return null;
-      const { writer, base, heads, edits, born, after, screen, room, shared } = next;
+      const { writer, base, heads, edits, born, after, screen, room, shared, carry } = next;
       // (every one listed is gone from here; the server marked the older of them followed as the later ones arrived)
-      return { writer, markdown: screen, shared, typing: { writer, record: { base, heads, edits, born }, after: after.slice(-TYPING_AFTER_MAX), ...(room ? { room } : {}) } };
+      return { writer, markdown: screen, shared, typing: { writer, record: { base, heads, edits, born }, after: after.slice(-TYPING_AFTER_MAX), ...(room ? { room } : {}), ...(carry ? { carry } : {}) } };
     },
 
     /** Whether `send` was this editor's own words and more was typed since it was made. */
@@ -519,7 +529,8 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
       // (this editor's own record counts even with nothing typed on it yet: it is built on the refused words)
       const chain = [...all.filter((s) => s !== slot), slot].filter((s) => s.writer === send.writer || s.after.includes(send.writer));
       const own = chain.some((s) => s.writer === slot.writer) ? doc.toString() : null;
-      const lost: LostTyping[] = chain.map((s) => ({ writer: s.writer, base: s.base, text: s.writer === slot.writer ? own! : s.screen }));
+      const empty = chain.some((s) => s.writer === send.writer && wordless(s));
+      const lost: LostTyping[] = chain.filter((s) => !wordless(s) && !(empty && made(s) === 0)).map((s) => ({ writer: s.writer, base: s.base, text: s.writer === slot.writer ? own! : s.screen }));
       return {
         lost,
         discard: (current: string): string | null | false => {
@@ -540,7 +551,7 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
       closed = true;
       again.cancel();
       if (soon) clearTimeout(soon);
-      if (made(slot) === 0) later(() => drop(slot.writer));
+      if (!brings(slot)) later(() => drop(slot.writer));
       await queue;
       unhook();
       release();
@@ -550,7 +561,7 @@ export async function openTyping(noteId: string, { text, day, resume }: { text: 
 
 /** What a live-editing room's editor typed and the room has not said it stored, as a record (draftRoomHold.ts): `edits` are the
  *  room's since `base` and then this editor's own, and `screen` is what they draw. */
-export type RoomTyping = ReplicaSnapshot & { writer: string; born: Record<string, string>; screen: string; room: { epoch: string; version: number } };
+export type RoomTyping = ReplicaSnapshot & Pick<Slot, "writer" | "born" | "screen" | "room" | "carry" | "numbered" | "theirs">;
 
 /** Whether a room's typing can be kept as a record here: without Web Locks a tail is only handed out as lost words. */
 export const keepsRoomTyping = (): boolean => RECORDS_TYPING && canHoldTabLock() && !forgotten;
@@ -564,9 +575,8 @@ export function roomTypingTail(noteId: string): { keep(typing: RoomTyping): bool
   let writer: string | undefined;
   const put = (typing: RoomTyping): boolean => {
     if (forgotten) return false;
-    const { base, heads, edits, born, screen, room } = typing;
     writer = typing.writer;
-    const record: Slot = { noteId, writer, page, base, heads, edits, born, after: [], screen, rev: 0, at: Date.now(), room, shared: true };
+    const record: Slot = { ...typing, noteId, page, after: [], rev: 0, at: Date.now(), shared: true };
     return setPrefJson(tailOf(writer), { noteId, page, from: [], record } satisfies Tail);
   };
   const letGo = () => void lock.then((release) => release());
@@ -584,8 +594,9 @@ export function roomTypingTail(noteId: string): { keep(typing: RoomTyping): bool
 }
 
 /** For what is typed before the editor's record is open: `keep`, as the page is leaving, leaves it for the next page as a tail
- *  with its record; `drop` once the editor's own record holds it. */
-export function leavingBeforeOpen(noteId: string, day: string): { keep(base: string, screen: string): void; drop(): void } {
+ *  with its record (false: the device did not take it); `drop` once the editor's own record holds it. `base` is the text as the
+ *  server has it, `screen` what the editor shows of it. */
+export function leavingBeforeOpen(noteId: string, day: string): { keep(base: string, screen: string): boolean; drop(): void } {
   const page = randomUUID();
   const writer = randomUUID();
   const early = ++opened;
@@ -593,12 +604,16 @@ export function leavingBeforeOpen(noteId: string, day: string): { keep(base: str
   let left = false;
   return {
     keep(base, screen) {
-      if (left) return;
+      if (left) return false;
       if (tabLocksEnded()) { left = true; void lock.then((release) => release()); }
-      if (screen === base) return;
-      const edit = liveEditOf(writer, 1, [], ChangeSet.of(changedSpan(base, screen), base.length), textOf(base));
-      const record: Slot = { noteId, writer, page, base, heads: [], edits: [edit], born: { [writer]: day }, after: [], screen, rev: 0, at: Date.now() };
-      putTail(writer, { noteId, page, from: [], record, early, ...(canHoldTabLock() ? {} : { text: screen }) });
+      const was = lines(base);
+      // (typed back to the text it started from: what was left before must not be sent)
+      if (screen === was) { removePref(tailOf(writer)); return true; }
+      const changes = onKeptText(ChangeSet.of(changedSpan(was, screen), was.length), base);
+      const edit = liveEditOf(writer, 1, [], changes, textOf(base));
+      const drawn = changes.apply(textOf(base)).toString();
+      const record: Slot = { noteId, writer, page, base, heads: [], edits: [edit], born: { [writer]: day }, after: [], screen: drawn, rev: 0, at: Date.now() };
+      return putTail(writer, { noteId, page, from: [], record, early, ...(canHoldTabLock() ? {} : { text: drawn }) });
     },
     drop() {
       removePref(tailOf(writer));

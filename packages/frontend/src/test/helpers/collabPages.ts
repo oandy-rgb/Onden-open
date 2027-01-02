@@ -262,6 +262,8 @@ export class Page {
   online = true;
   /** The server answers every save of recorded typing with an error of its own (503); joining the room still works. */
   typingDown = false;
+  /** The server refuses every save of recorded typing: this person may not edit the note any more. */
+  typingForbidden = false;
   /** Every send to the room fails while its frames still arrive. */
   sendDown = false;
   /** The sign-in ran out (or another tab signed in as someone else): every request is answered 401, and an ordinary save waits
@@ -417,6 +419,7 @@ export class Page {
     // the ordinary save: offline it waits in the queue, which the page counts as kept
     if (body.markdown === undefined) return row(this.server.body);
     if (typing) return through(async () => {
+      if (this.typingForbidden) throw new m.api.ApiError(403, JSON.stringify({ error: "forbidden" }));
       if (this.typingDown) throw new m.api.ApiError(503, JSON.stringify({ error: "unavailable" }));
       const answer = answered(await this.server.takeTyping(body.markdown!, typing));
       await this.meanwhile("save");
@@ -445,7 +448,7 @@ export class Page {
           room = this.server.open();
           const joined = room.join({ actorId: this.name, name: this.name, tokenId: undefined }, true, () => {});
           if (this.device && joined.doc !== this.device.body) { room.leave(joined.member.client_id); throw Object.assign(new Error("closed"), { collab: "behind" }); }
-          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history), ...(joined.typing ? { typing: joined.typing } : {}) } : {}) };
+          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history), ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}) } : {}) };
         });
         await this.meanwhile("join");
         return answer;

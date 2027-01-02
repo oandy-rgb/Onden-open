@@ -14,6 +14,7 @@ import { putBlob } from "../services/blobs.js";
 import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
 import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { pruneEvents } from "../db.js";
+import { BLOB_UNREFERENCED_SQL, INK_MANIFEST_UNREFERENCED_SQL } from "../services/contentReferences.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -29,6 +30,14 @@ describe.skipIf(!isTestDb)("blob GC grace (DB)", () => {
     expect(await exists(fresh)).toBe(true);
     expect(await exists(old)).toBe(false);
   });
+
+  // (as a subplan the events are read once per blob: with a few thousand of each, the clean-up ran into the statement's time limit)
+  it.each([["blobs", "blobs b", BLOB_UNREFERENCED_SQL], ["big drawings", "ink_manifests m", INK_MANIFEST_UNREFERENCED_SQL]])(
+    "reads every place that can name one of the %s once, not once for each", async (_kind, from, unreferenced) => {
+      const plan = (await q<{ "QUERY PLAN": string }>(`EXPLAIN SELECT 1 FROM ${from} WHERE ${unreferenced}`)).rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("domain_events");
+      expect(plan).not.toContain("SubPlan");
+    });
 
   it("putting an old orphan again (a new write with the same body) refreshes it, so the GC spares it", async () => {
     const body = `reused ${randomUUID()}`;

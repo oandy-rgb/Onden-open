@@ -43,22 +43,29 @@ const EVENT_VALUE_REFS_SQL = `ARRAY[
 /** Every blob hash an event about anything names, over events aliased `e`: `unnest(EVENT_BLOB_REFS_SQL)`. */
 export const EVENT_BLOB_REFS_SQL = EVENT_VALUE_REFS_SQL;
 
-/** SQL true when the blob `b.hash` is referenced (the places listed above, in order). */
-export const BLOB_REFERENCED_SQL = `(
-  EXISTS (SELECT 1 FROM domain_events e WHERE b.hash = ANY(${EVENT_VALUE_REFS_SQL}))
-  -- a version: received from another node, or a root's baseline, has no event here (migration 220)
-  OR EXISTS (SELECT 1 FROM note_versions v WHERE v.content_hash = b.hash)
-  -- a body's base: the winner (a lone writer too) and every other head of a note's text name the text they were made from, and another
-  -- node may still need it (spine/stampedMerge/dbUnits.ts BODY_BASES_SQL)
-  OR EXISTS (SELECT 1 FROM ${BODY_BASES_SQL} bb WHERE bb.hash = b.hash)
-  -- the text a note shows now: a person's next write over it names it as its base (services/shownBody.ts refreshShownBodies stores it)
-  OR EXISTS (SELECT 1 FROM ${SHOWN_BODY_HASHES_SQL} sb WHERE sb.hash = b.hash))`;
+/** Each place that can name the blob `b.hash` (listed above, in order), as the FROM and WHERE of a subquery. */
+const BLOB_NAMED_IN = [
+  `FROM domain_events e, unnest(${EVENT_VALUE_REFS_SQL}) AS named(hash) WHERE named.hash = b.hash`,
+  // a version: received from another node, or a root's baseline, has no event here (migration 220)
+  "FROM note_versions v WHERE v.content_hash = b.hash",
+  // a body's base: the winner (a lone writer too) and every other head of a note's text name the text they were made from, and another
+  // node may still need it (spine/stampedMerge/dbUnits.ts BODY_BASES_SQL)
+  `FROM ${BODY_BASES_SQL} bb WHERE bb.hash = b.hash`,
+  // the text a note shows now: a person's next write over it names it as its base (services/shownBody.ts refreshShownBodies stores it)
+  `FROM ${SHOWN_BODY_HASHES_SQL} sb WHERE sb.hash = b.hash`,
+];
 
-/** SQL true when the big drawing value `m.hash` of note `m.node_id` (ink_manifests aliased `m`) is referenced: an event names it,
- *  or a version of that note does. */
-export const INK_MANIFEST_REFERENCED_SQL = `(
-  EXISTS (SELECT 1 FROM domain_events e WHERE m.hash = ANY(${EVENT_VALUE_REFS_SQL}))
-  OR EXISTS (SELECT 1 FROM note_versions v WHERE v.note_id = m.node_id AND v.content_hash = m.hash))`;
+/** SQL true when the blob `b.hash` is referenced. */
+const BLOB_REFERENCED_SQL = `(${BLOB_NAMED_IN.map((place) => `EXISTS (SELECT 1 ${place})`).join("\n  OR ")})`;
+/** SQL true when it is not. Not `NOT BLOB_REFERENCED_SQL`: over every blob that reads all events once per blob, where these, each a
+ *  condition of its own, are joins that read each place once. */
+export const BLOB_UNREFERENCED_SQL = `(${BLOB_NAMED_IN.map((place) => `NOT EXISTS (SELECT 1 ${place})`).join("\n  AND ")})`;
+
+/** SQL true when nothing names the big drawing value `m.hash` of note `m.node_id` (ink_manifests aliased `m`): no event, and no
+ *  version of that note. Each place a condition of its own, as in BLOB_UNREFERENCED_SQL. */
+export const INK_MANIFEST_UNREFERENCED_SQL = `(
+  NOT EXISTS (SELECT 1 FROM domain_events e, unnest(${EVENT_VALUE_REFS_SQL}) AS named(hash) WHERE named.hash = m.hash)
+  AND NOT EXISTS (SELECT 1 FROM note_versions v WHERE v.note_id = m.node_id AND v.content_hash = m.hash))`;
 
 /** SQL true when the media file named by `file` is referenced in `workspaceId` (the places listed above, in order), leaving out
  *  the notes and blobs in `except` — what a permanent delete is about to erase. */

@@ -62,7 +62,11 @@ describe("picking this note itself in the citing-notes list", () => {
     expect(aimed(scroll)).toBeGreaterThan(0);
     expect(hasPendingFind("n")).toBe(false);
 
-    await act(async () => { await new Promise((done) => setTimeout(done, 300)); }); // the jump's re-aiming is over
+    // the jump's re-aiming is over (later than its own time limit on a busy machine)
+    for (let before = -1; before !== scroll.mock.calls.length;) {
+      before = scroll.mock.calls.length;
+      await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
+    }
     scroll.mockClear();
     const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
     await act(async () => { view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" }); });

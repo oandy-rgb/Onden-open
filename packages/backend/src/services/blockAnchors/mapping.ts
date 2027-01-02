@@ -29,7 +29,7 @@
 import { MapMode, type ChangeSet } from "@codemirror/state";
 import { cutParagraphAt, dice, findCutParagraph, findQuote, onlyExactLines, KEEP_MOVED, lineAlign, lineTable, quoteAt, spansOverlap, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
 import { deriveChangeSet } from "./changes.js";
-import { bodyPair, sameWords } from "./ownWords.js";
+import { bodyPair, sameWords, sameWordsButTime } from "./ownWords.js";
 import { copyTeller, type Copies } from "./copies.js";
 import type { AnchorStatus } from "@onden/contract";
 import { blockSpans, splitAnchorSpan } from "@onden/markdown";
@@ -183,7 +183,7 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
       }
       if (from !== null && to !== null && to > from) {
         const text = ctx.after.slice(from, to);
-        if (dice(a.quote.text, text) >= KEEP_MOVED || sameWords(a.quote.text, text)) {
+        if (dice(a.quote.text, text) >= KEEP_MOVED || sameWordsButTime(a.quote.text, text)) {
           const cut = splitAnchorSpan(a.quote.text, text);
           const span = cut ? { from: from + cut.from, to: from + cut.to } : { from, to };
           if (takenByAnother(a, span) || onCopy(span, c)) return undefined;

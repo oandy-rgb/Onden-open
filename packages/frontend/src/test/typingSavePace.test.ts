@@ -69,6 +69,8 @@ afterEach(async () => { stopWriteRetry(); vi.useRealTimers(); });
 const run = async (ms: number) => {
   for (let at = 0; at < ms; at += 50) await act(async () => {
     await vi.advanceTimersByTimeAsync(50);
+    // (code loaded on first use takes real time, which the fake clock would run ahead of on a busy machine)
+    await vi.dynamicImportSettled();
     // (the record's database needs several turns for one step of its own)
     for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
   });
